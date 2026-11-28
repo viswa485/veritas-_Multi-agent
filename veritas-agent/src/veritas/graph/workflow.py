@@ -1,0 +1,251 @@
+from __future__ import annotations
+
+import json
+from typing import Any, Literal
+
+import httpx
+import jwt
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
+
+from veritas.config import settings
+from veritas.graph.planner import extract_intake, select_tool_action
+from veritas.graph.state import HumanDecision, PlannedAction, WorkflowState
+
+
+async def call_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    async with streamablehttp_client(settings.mcp_server_url) as (read, write, _):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            result = await session.call_tool(tool_name, arguments)
+            raw = result.content[0].text
+            return json.loads(raw)
+
+
+async def call_a2a_risk_specialist(change_record: dict[str, Any]) -> dict[str, Any]:
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        card_resp = await client.get(f"{settings.a2a_specialist_url}/.well-known/agent-card.json")
+        card_resp.raise_for_status()
+        card = card_resp.json()
+
+        jws = card.pop("signature")["jws"]
+        verified_payload = jwt.decode(jws, settings.a2a_signing_secret, algorithms=["HS256"])
+        if verified_payload.get("name") != card.get("name"):
+            raise ValueError("A2A Agent Card JWS verification mismatch")
+
+        rpc_body = {
+            "jsonrpc": "2.0",
+            "id": change_record["id"],
+            "method": "tasks/send",
+            "params": {
+                "skill": "assess_blast_radius",
+                "payload": change_record,
+            },
+        }
+        rpc_resp = await client.post(card["url"], json=rpc_body)
+        rpc_resp.raise_for_status()
+        result = rpc_resp.json()["result"]
+        return result["artifacts"][0]["data"]
+
+
+async def intake_and_lookup_node(state: WorkflowState) -> dict[str, Any]:
+    intake = await extract_intake(state["user_request"])
+    if intake.ambiguity_flag or not intake.change_id:
+        return {
+            "validation_errors": [intake.rationale or "Missing or ambiguous Change Request ID."],
+            "final_status": "failed",
+            "trace": [{
+                "step": len(state["trace"]) + 1,
+                "node": "intake_and_lookup",
+                "agent": "llm_planner",
+                "status": "error",
+                "detail": intake.model_dump(),
+            }],
+        }
+
+    record = await call_mcp_tool("query_change_request", {"change_id": intake.change_id})
+    if not record.get("found"):
+        return {
+            "change_record": record,
+            "validation_errors": [f"Change request {intake.change_id} not found in MCP registry."],
+            "final_status": "failed",
+            "trace": [{
+                "step": len(state["trace"]) + 1,
+                "node": "intake_and_lookup",
+                "agent": "mcp_client",
+                "status": "error",
+                "detail": record,
+            }],
+        }
+
+    return {
+        "change_record": record,
+        "validation_errors": [],
+        "trace": [{
+            "step": len(state["trace"]) + 1,
+            "node": "intake_and_lookup",
+            "agent": "mcp_client",
+            "status": "ok",
+            "detail": record,
+        }],
+    }
+
+
+async def a2a_risk_assessment_node(state: WorkflowState) -> dict[str, Any]:
+    record = state["change_record"]
+    assert record is not None
+    assessment = await call_a2a_risk_specialist(record)
+    proposal = await select_tool_action(state["user_request"], record, assessment)
+    plan = PlannedAction(**proposal)
+    return {
+        "risk_assessment": assessment,
+        "planned_action": plan.model_dump(),
+        "trace": [{
+            "step": len(state["trace"]) + 1,
+            "node": "a2a_risk_assessment",
+            "agent": "veritas-risk-specialist",
+            "status": "ok",
+            "detail": assessment,
+        }],
+    }
+
+
+async def validation_checkpoint_node(state: WorkflowState) -> dict[str, Any]:
+    """Deterministic schema & policy validation before any execution or HITL pause."""
+    errors: list[str] = []
+    try:
+        PlannedAction(**(state["planned_action"] or {}))
+    except Exception as exc:
+        errors.append(f"Schema validation failed: {exc}")
+
+    record = state.get("change_record") or {}
+    if record.get("status") == "executed":
+        errors.append(f"Change {record.get('id')} is already executed.")
+
+    return {
+        "validation_errors": errors,
+        "retry_count": state["retry_count"] + (1 if errors else 0),
+        "trace": [{
+            "step": len(state["trace"]) + 1,
+            "node": "validation_checkpoint",
+            "agent": "validator",
+            "status": "error" if errors else "ok",
+            "detail": {"errors": errors},
+        }],
+    }
+
+
+def route_after_validation(
+    state: WorkflowState,
+) -> Literal["human_review_gate", "execute_action", "failed_end"]:
+    if state["validation_errors"]:
+        return "failed_end"
+    if (state.get("risk_assessment") or {}).get("requires_human_approval", True):
+        return "human_review_gate"
+    return "execute_action"
+
+
+async def human_review_gate_node(state: WorkflowState) -> dict[str, Any]:
+    """Pure, idempotent HITL gate. No side effects allowed before interrupt()."""
+    payload = {
+        "reason": "Blast-radius threshold exceeded; human authorization required.",
+        "change_record": state["change_record"],
+        "risk_assessment": state["risk_assessment"],
+        "planned_action": state["planned_action"],
+        "allowed_decisions": ["approve", "edit", "reject"],
+    }
+    raw_decision = interrupt(payload)
+    decision = HumanDecision(**raw_decision)
+
+    updated_plan = dict(state["planned_action"] or {})
+    if decision.decision == "edit" and decision.edited_change_id:
+        updated_plan["change_id"] = decision.edited_change_id
+
+    return {
+        "human_decision": decision.model_dump(),
+        "planned_action": updated_plan,
+        "final_status": "rejected" if decision.decision == "reject" else "pending",
+        "trace": [{
+            "step": len(state["trace"]) + 1,
+            "node": "human_review_gate",
+            "agent": "human_reviewer",
+            "status": "ok",
+            "detail": decision.model_dump(),
+        }],
+    }
+
+
+def route_after_human(state: WorkflowState) -> Literal["execute_action", "__end__"]:
+    decision = (state.get("human_decision") or {}).get("decision")
+    if decision in ("approve", "edit"):
+        return "execute_action"
+    return END
+
+
+async def execute_action_node(state: WorkflowState) -> dict[str, Any]:
+    """Isolated side-effect node executed ONLY after validation and (if required) HITL."""
+    plan = state["planned_action"]
+    assert plan is not None
+    reviewer = (state.get("human_decision") or {}).get("reviewer", "auto-policy-low-risk")
+    result = await call_mcp_tool(
+        "execute_change_request",
+        {
+            "change_id": plan["change_id"],
+            "approved_by": reviewer,
+            "idempotency_key": f"{state['run_id']}:{plan['change_id']}",
+        },
+    )
+    return {
+        "execution_result": result,
+        "final_status": "completed" if result.get("executed") else "failed",
+        "trace": [{
+            "step": len(state["trace"]) + 1,
+            "node": "execute_action",
+            "agent": "mcp_executor",
+            "status": "ok" if result.get("executed") else "error",
+            "detail": result,
+        }],
+    }
+
+
+async def failed_end_node(state: WorkflowState) -> dict[str, Any]:
+    return {"final_status": "failed"}
+
+
+def build_workflow(checkpointer: AsyncSqliteSaver):
+    builder = StateGraph(WorkflowState)
+    builder.add_node("intake_and_lookup", intake_and_lookup_node)
+    builder.add_node("a2a_risk_assessment", a2a_risk_assessment_node)
+    builder.add_node("validation_checkpoint", validation_checkpoint_node)
+    builder.add_node("human_review_gate", human_review_gate_node)
+    builder.add_node("execute_action", execute_action_node)
+    builder.add_node("failed_end", failed_end_node)
+
+    builder.add_edge(START, "intake_and_lookup")
+    builder.add_conditional_edges(
+        "intake_and_lookup",
+        lambda s: "failed_end" if s["validation_errors"] else "a2a_risk_assessment",
+        {"failed_end": "failed_end", "a2a_risk_assessment": "a2a_risk_assessment"},
+    )
+    builder.add_edge("a2a_risk_assessment", "validation_checkpoint")
+    builder.add_conditional_edges(
+        "validation_checkpoint",
+        route_after_validation,
+        {
+            "human_review_gate": "human_review_gate",
+            "execute_action": "execute_action",
+            "failed_end": "failed_end",
+        },
+    )
+    builder.add_conditional_edges(
+        "human_review_gate",
+        route_after_human,
+        {"execute_action": "execute_action", END: END},
+    )
+    builder.add_edge("execute_action", END)
+    builder.add_edge("failed_end", END)
+
+    return builder.compile(checkpointer=checkpointer)
