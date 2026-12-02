@@ -3,7 +3,7 @@ from __future__ import annotations
 import hmac
 import uuid
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -20,7 +20,7 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 
 async def require_api_token(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
 ) -> None:
     configured = settings.veritas_api_token
     if len(configured) < 32:
