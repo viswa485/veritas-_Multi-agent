@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from veritas.config import settings
 from veritas.security import load_key_material, require_private_key
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     require_private_key(
