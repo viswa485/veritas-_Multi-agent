@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 import jwt
@@ -89,7 +89,7 @@ def handle_rpc(req: JsonRpcRequest) -> dict[str, Any]:
         "task_id": params.task_id,
         "status": {
             "state": "completed",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         },
         "artifacts": [
             {
