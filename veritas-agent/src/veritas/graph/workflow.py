@@ -25,11 +25,11 @@ async def call_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> dict[str, 
         streamablehttp_client(settings.mcp_server_url) as (read, write, _),
         ClientSession(read, write) as session,
     ):
-            await session.initialize()
-            result = await session.call_tool(tool_name, arguments)
-            if not result.content or not getattr(result.content[0], "text", None):
-                raise ValueError(f"MCP tool {tool_name} returned no textual result")
-            return json.loads(result.content[0].text)
+        await session.initialize()
+        result = await session.call_tool(tool_name, arguments)
+        if not result.content or not getattr(result.content[0], "text", None):
+            raise ValueError(f"MCP tool {tool_name} returned no textual result")
+        return json.loads(result.content[0].text)
 
 
 def _change_fingerprint(record: dict[str, Any]) -> str:
