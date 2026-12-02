@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 from urllib.parse import urlparse
-import uuid
 
 import httpx
 import jwt
@@ -13,7 +11,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from veritas.config import settings
 from veritas.graph.planner import extract_intake, select_tool_action
@@ -33,8 +31,7 @@ async def call_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> dict[str, 
     if not settings.mcp_api_token:
         raise RuntimeError("MCP_API_TOKEN is not configured.")
     tool_arguments = {**arguments, "service_token": settings.mcp_api_token}
-    async with streamablehttp_client(settings.mcp_server_url) as (read, write, _):
-        async with ClientSession(read, write) as session:
+    async with streamablehttp_client(settings.mcp_server_url) as (read, write, _), ClientSession(read, write) as session:
             await session.initialize()
             result = await session.call_tool(tool_name, tool_arguments)
             if getattr(result, "isError", False):
@@ -46,7 +43,7 @@ async def call_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> dict[str, 
             except json.JSONDecodeError as exc:
                 raise RuntimeError(f"MCP tool {tool_name} returned invalid JSON.") from exc
             if not isinstance(payload, dict):
-                raise RuntimeError(f"MCP tool {tool_name} returned an unexpected response type.")
+                raise TypeError(f"MCP tool {tool_name} returned an unexpected response type.")
             return payload
 
 
@@ -209,7 +206,7 @@ async def validation_checkpoint_node(state: WorkflowState) -> dict[str, Any]:
             errors.append("Planned change ID does not match the change record that was risk-assessed.")
         if plan.tool_name != "execute_change_request":
             errors.append("Only the execute_change_request action is supported by this workflow.")
-    except Exception as exc:
+    except ValidationError as exc:
         errors.append(f"Schema validation failed: {exc}")
 
     declared_risk = str(record.get("risk_level", "unknown")).lower()
@@ -219,7 +216,7 @@ async def validation_checkpoint_node(state: WorkflowState) -> dict[str, Any]:
         errors.append(f"Change {record.get('id')} is already executed.")
     try:
         RiskAssessment(**assessment)
-    except Exception as exc:
+    except ValidationError as exc:
         errors.append(f"Risk assessment validation failed: {exc}")
 
     return {
