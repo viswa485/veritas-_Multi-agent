@@ -149,7 +149,7 @@ Settings are read from environment variables (Pydantic Settings). The main optio
 | `OPENAI_API_KEY` | Enables ChatOpenAI planner calls | Empty (offline fallback) |
 | `OPENAI_BASE_URL` | OpenAI-compatible API base URL | `https://api.openai.com/v1` |
 | `VERITAS_MODEL` | Chat model name | `gpt-4o-mini` |
-| `MCP_SERVER_URL` | MCP endpoint | `http://localhost:8001/mcp` |
+| `MCP_SERVER_URL` | MCP endpoint | `http://127.0.0.1:8001/mcp` |
 | `A2A_SPECIALIST_URL` | Specialist base URL | `http://localhost:8002` |
 | `VERITAS_API_TOKEN` | Bearer token protecting control-plane routes (minimum 32 characters) | Empty; API fails closed |
 | `VERITAS_APPROVAL_SECRET` | Shared secret for short-lived, scoped MCP approval tokens (minimum 32 characters) | Empty; execution fails closed |
@@ -162,6 +162,8 @@ Settings are read from environment variables (Pydantic Settings). The main optio
 Set all three secrets in `.env` to independent, randomly generated values (at least 32 characters; the example uses 64 hex characters). The API, workflow, MCP service, and specialist fail closed for missing or undersized secrets where they enforce authentication/signature checks. Inject production secrets through a secret manager, not a committed `.env` file.
 
 ## Tests and evaluation
+
+The GitHub Actions workflow runs the test suite on each pull request and on pushes to `main` when project files change. A successful result is required before merging. The repository does not yet include a committed lockfile; CI resolves dependencies from the declared constraints.
 
 Run the test suite:
 
