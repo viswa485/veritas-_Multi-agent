@@ -8,6 +8,11 @@ import jwt
 from services.mcp_server import server
 
 SECRET = "test-approval-secret-that-is-at-least-32-bytes"
+CHANGE_RECORDS = {
+    "CR-101": {"id": "CR-101", "service": "auth-gateway", "action": "rotate-jwt-key", "risk_level": "high"},
+    "CR-102": {"id": "CR-102", "service": "billing-api", "action": "scale-replicas-3", "risk_level": "low"},
+    "CR-103": {"id": "CR-103", "service": "prod-db", "action": "drop-legacy-index", "risk_level": "critical"},
+}
 
 
 def _token(change_id: str, idempotency_key: str, subject: str = "security-lead") -> str:
@@ -19,6 +24,7 @@ def _token(change_id: str, idempotency_key: str, subject: str = "security-lead")
             "change_id": change_id,
             "run_id": "test-run-123",
             "idempotency_key": idempotency_key,
+            "change_fingerprint": server._change_fingerprint(CHANGE_RECORDS[change_id]),
             "scope": "change:execute",
             "exp": datetime.now(UTC) + timedelta(minutes=2),
         },
@@ -72,3 +78,24 @@ def test_mcp_rejects_approval_for_another_change(tmp_path, monkeypatch):
 
     assert result["executed"] is False
     assert "not authorized" in result["error"]
+
+
+
+def test_mcp_rejects_change_modified_after_approval(tmp_path, monkeypatch):
+    monkeypatch.setenv("VERITAS_APPROVAL_SECRET", SECRET)
+    monkeypatch.setattr(server, "DB_PATH", tmp_path / "changed.sqlite")
+    server._init_db()
+    token = _token("CR-101", "changed-12345678")
+
+    with server._connect() as conn:
+        conn.execute(
+            "UPDATE change_requests SET action = ? WHERE id = ?",
+            ("delete-all-identities", "CR-101"),
+        )
+
+    result = server.execute_change_request(
+        "CR-101", "security-lead", "changed-12345678", token
+    )
+
+    assert result["executed"] is False
+    assert "changed after approval" in result["error"]
