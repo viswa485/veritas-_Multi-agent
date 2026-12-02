@@ -81,6 +81,9 @@ Run commands from the project directory:
 git clone https://github.com/viswa485/veritas-_Multi-agent.git
 cd veritas-_Multi-agent/veritas-agent
 uv sync --extra dev
+cp .env.example .env
+# Edit .env and set independent secrets (see Configuration below).
+set -a; source .env; set +a
 uv run pytest -q
 ```
 
@@ -143,7 +146,9 @@ Settings are read from environment variables (Pydantic Settings). The main optio
 | `VERITAS_MODEL` | Chat model name | `gpt-4o-mini` |
 | `MCP_SERVER_URL` | MCP endpoint | `http://localhost:8001/mcp` |
 | `A2A_SPECIALIST_URL` | Specialist base URL | `http://localhost:8002` |
-| `A2A_SIGNING_SECRET` | Shared HS256 signing secret | Insecure development fallback (must be replaced) |
+| `VERITAS_API_TOKEN` | Bearer token protecting control-plane routes (minimum 32 characters) | Empty; API fails closed |
+| `VERITAS_APPROVAL_SECRET` | Shared secret for short-lived, scoped MCP approval tokens (minimum 32 characters) | Empty; execution fails closed |
+| `A2A_SIGNING_SECRET` | Shared HS256 signing secret for the specialist card | Insecure development fallback (must be replaced) |
 | `CHECKPOINT_DB` | LangGraph checkpoint database | `/tmp/veritas_checkpoints.sqlite` |
 | `VERITAS_MCP_HOST` | MCP bind address | `127.0.0.1` |
 | `VERITAS_MCP_PORT` | MCP listen port | `8001` |
@@ -171,9 +176,9 @@ The evaluation runner invokes the graph while replacing the MCP and specialist n
 
 The following gaps must be addressed before any production deployment:
 
-1. **No API authentication or authorization.** The control-plane endpoints and MCP mutation tool are not protected by an identity/access-control layer.
-2. **Approval is not independently enforced at the tool boundary.** The MCP mutation endpoint trusts caller-supplied reviewer data; a caller can bypass the intended workflow unless the tool service verifies an approval authorization itself.
-3. **Idempotency ledger added in the hardening branch.** The MCP service now stores idempotency keys and responses in SQLite, serializes mutations with `BEGIN IMMEDIATE`, and rejects reuse of a key for a different change. This still does not make an external side effect exactly-once if a future real executor fails between the external action and local commit.
+1. **API authentication is now token-based, not identity-based.** The control plane requires a configured bearer token and fails closed if it is missing or shorter than 32 characters. This is a single shared credential, not user identity, role-based access control, or an enterprise identity integration.
+2. **MCP approval boundary is hardened with scoped tokens.** The workflow signs short-lived HS256 tokens bound to the change ID, reviewer, run ID, and idempotency key; MCP verifies issuer, audience, expiry, scope, and those bindings. The shared secret must be injected securely and rotated operationally; HS256 means both services share trust material.
+3. **Idempotency ledger added in this branch.** The MCP service now stores idempotency keys and responses in SQLite, serializes mutations with `BEGIN IMMEDIATE`, and rejects reuse of a key for a different change. This still does not make an external side effect exactly-once if a future real executor fails between the external action and local commit.
 4. **HITL edit is disabled.** Only approve/reject decisions are accepted until a safe edit flow can re-fetch the target, rerun risk assessment, and request a new approval. The workflow also re-fetches the change record immediately before mutation and rejects non-pending records.
 5. **Development secrets are unsafe.** The specialist has a hard-coded fallback signing secret. HS256 also relies on both services sharing the same secret.
 6. **Persistence is demo-oriented.** The MCP registry path is now configurable and defaults to a project-local SQLite file; the specialist task store remains process memory, and the LangGraph checkpoint default remains `/tmp`. Backup, migration, retention, and multi-worker behavior are not addressed.
@@ -182,8 +187,9 @@ The following gaps must be addressed before any production deployment:
 
 ## Roadmap
 
-- [ ] Enforce authentication and role-based authorization at every externally reachable endpoint.
-- [ ] Require signed, scoped, expiring approval tokens at the MCP mutation boundary.
+- [x] Add fail-closed bearer-token authentication to the control-plane routes.
+- [ ] Add identity-provider integration and role-based authorization at every externally reachable endpoint.
+- [x] Require signed, scoped, expiring approval tokens at the MCP mutation boundary.
 - [x] Implement a transactional SQLite idempotency ledger with unique constraints and concurrency regression tests.
 - [x] Disable edited plans until a full re-assessment and re-approval flow is implemented; re-fetch the registry record before execution.
 - [ ] Remove insecure secret defaults; support key rotation and explicit trust configuration.
