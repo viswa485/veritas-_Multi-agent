@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     mcp_server_url: str = "http://127.0.0.1:8001/mcp"
     a2a_specialist_url: str = "http://127.0.0.1:8002"
     a2a_signing_secret: str = ""
+    a2a_rpc_secret: str = ""
     checkpoint_db: str = "/tmp/veritas_checkpoints.sqlite"
 
 
