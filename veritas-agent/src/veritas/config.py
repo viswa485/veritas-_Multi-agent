@@ -24,6 +24,7 @@ class Settings(BaseSettings):
 
     a2a_specialist_url: str = "http://127.0.0.1:8002"
     a2a_public_url: str = "http://127.0.0.1:8002/rpc"
+    a2a_task_db_path: str = "./data/veritas_a2a_tasks.db"
     a2a_signing_private_key: str = ""
     a2a_signing_public_key: str = ""
     a2a_api_token: str = ""
