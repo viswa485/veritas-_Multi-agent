@@ -116,6 +116,7 @@ async def test_specialist_cannot_downgrade_registry_critical_risk():
         ),
     ):
         result = await a2a_risk_assessment_node({
+            "run_id": "risk-floor-test-1",
             "change_record": record,
             "user_request": "Execute CR-103",
             "trace": [],
