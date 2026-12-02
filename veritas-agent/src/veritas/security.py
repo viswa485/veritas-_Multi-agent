@@ -43,6 +43,27 @@ def require_public_key(value: str, setting_name: str) -> str:
     return pem
 
 
+def validate_rsa_key_pair(private_key: str, public_key: str, purpose: str) -> None:
+    """Fail startup if the configured signing key and verifier key do not form a pair."""
+    try:
+        probe = jwt.encode(
+            {"iss": "veritas-key-check", "aud": purpose, "probe": "ok"},
+            require_private_key(private_key, f"{purpose} private key"),
+            algorithm="RS256",
+        )
+        claims = jwt.decode(
+            probe,
+            require_public_key(public_key, f"{purpose} public key"),
+            algorithms=["RS256"],
+            issuer="veritas-key-check",
+            audience=purpose,
+        )
+        if claims.get("probe") != "ok":
+            raise RuntimeError(f"{purpose} key-pair validation failed.")
+    except (jwt.PyJWTError, TypeError, ValueError) as exc:
+        raise RuntimeError(f"{purpose} private and public keys do not match.") from exc
+
+
 def issue_execution_permit(
     private_key: str,
     *,
