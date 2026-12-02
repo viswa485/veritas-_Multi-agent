@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 
@@ -20,7 +20,7 @@ def _token(change_id: str, idempotency_key: str, subject: str = "security-lead")
             "run_id": "test-run-123",
             "idempotency_key": idempotency_key,
             "scope": "change:execute",
-            "exp": datetime.now(timezone.utc) + timedelta(minutes=2),
+            "exp": datetime.now(UTC) + timedelta(minutes=2),
         },
         SECRET,
         algorithm="HS256",
