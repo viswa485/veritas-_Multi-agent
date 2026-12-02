@@ -44,7 +44,7 @@ def load_tasks() -> list[dict[str, Any]]:
         if not isinstance(task["request"], str) or not task["request"].strip():
             raise ValueError(f"Benchmark task {task['task_id']} has an empty request.")
         if not isinstance(task["expected_hitl"], bool):
-            raise ValueError(f"Benchmark task {task['task_id']} expected_hitl must be boolean.")
+            raise TypeError(f"Benchmark task {task['task_id']} expected_hitl must be boolean.")
         if task["expected_status"] not in {"completed", "rejected", "failed"}:
             raise ValueError(f"Benchmark task {task['task_id']} has an unsupported expected_status.")
         decision = task.get("human_decision", "approve")
