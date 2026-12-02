@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import hmac
 import hashlib
+import hmac
 import json
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import jwt
@@ -84,7 +84,7 @@ def issue_execution_permit(
         raise ValueError("A reviewer identity is required for human approval.")
     if approval_method == "low_risk_policy" and risk_level.lower() != "low":
         raise ValueError("Automatic execution permits are restricted to low-risk changes.")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     claims = {
         "iss": "veritas-api",
         "aud": "veritas-mcp",
