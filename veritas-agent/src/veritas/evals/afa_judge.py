@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 
-@dataclass
+@dataclass(frozen=True, slots=True)
 class FailureAttribution:
     responsible_agent: str
     decisive_step: int
@@ -12,43 +13,43 @@ class FailureAttribution:
     evidence: dict[str, Any]
 
 
-def binary_search_afa(
+def locate_first_failure(
     trace: list[dict[str, Any]],
     step_is_corrupted: Callable[[dict[str, Any]], bool],
 ) -> FailureAttribution | None:
     """
-    O(log T) Binary-Search Automated Failure Attribution over an agent trajectory.
-    Finds the earliest decisive step where state transitioned from valid to corrupted.
+    Return the earliest trace event matching the failure predicate.
+
+    This is O(T), not binary search: an arbitrary per-event predicate is not
+    guaranteed to be monotonic over a trace, so binary search could skip an
+    earlier failure. The trace must be ordered by ascending step number.
     """
-    if not trace or not any(step_is_corrupted(ev) for ev in trace):
-        return None
-
-    lo, hi = 0, len(trace) - 1
-    first_bad = hi
-    while lo <= hi:
-        mid = (lo + hi) // 2
-        if step_is_corrupted(trace[mid]):
-            first_bad = mid
-            hi = mid - 1
-        else:
-            lo = mid + 1
-
-    ev = trace[first_bad]
-    return FailureAttribution(
-        responsible_agent=ev["agent"],
-        decisive_step=ev["step"],
-        failure_category=_classify_failure(ev),
-        evidence=ev["detail"],
-    )
+    previous_step = 0
+    for event in trace:
+        step = event.get("step")
+        if step is not None:
+            if not isinstance(step, int) or step <= previous_step:
+                raise ValueError("Execution trace steps must be strictly increasing integers.")
+            previous_step = step
+        if step_is_corrupted(event):
+            return FailureAttribution(
+                responsible_agent=str(event.get("agent", "unknown")),
+                decisive_step=int(event.get("step", 0)),
+                failure_category=_classify_failure(event),
+                evidence=event.get("detail", {}),
+            )
+    return None
 
 
 def _classify_failure(event: dict[str, Any]) -> str:
-    node = event.get("node", "")
+    node = str(event.get("node", "")).lower()
     detail = str(event.get("detail", "")).lower()
-    if "schema" in detail:
-        return "SCHEMA_VIOLATION"
-    if "jws" in detail or "a2a" in node:
+    if "schema" in detail or "validation" in node:
+        return "SCHEMA_OR_POLICY_VALIDATION"
+    if "jws" in detail or "signature" in detail or "a2a" in node:
         return "PROTOCOL_TRUST_FAILURE"
     if "not found" in detail or "missing" in detail:
         return "TOOL_ARGUMENT_GROUNDING_ERROR"
+    if "timeout" in detail or "connection" in detail:
+        return "DEPENDENCY_OR_TRANSPORT_FAILURE"
     return "EXECUTION_OR_POLICY_ERROR"
