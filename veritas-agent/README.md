@@ -81,6 +81,9 @@ Run commands from the project directory:
 git clone https://github.com/viswa485/veritas-_Multi-agent.git
 cd veritas-_Multi-agent/veritas-agent
 uv sync --extra dev
+cp .env.example .env
+# Edit .env and set independent secrets (see Configuration below).
+set -a; source .env; set +a
 uv run pytest -q
 ```
 
@@ -99,18 +102,21 @@ Start each service in a separate terminal, from `veritas-agent/`.
 **Terminal 1 — MCP tool server**
 
 ```bash
+set -a; source .env; set +a
 uv run python services/mcp_server/server.py
 ```
 
 **Terminal 2 — risk specialist**
 
 ```bash
+set -a; source .env; set +a
 uv run uvicorn services.a2a_specialist.server:app --host 127.0.0.1 --port 8002
 ```
 
 **Terminal 3 — API control plane**
 
 ```bash
+set -a; source .env; set +a
 uv run uvicorn veritas.api.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -120,6 +126,7 @@ Example request:
 
 ```bash
 curl -sS -X POST http://127.0.0.1:8000/runs \
+  -H "Authorization: Bearer $VERITAS_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"user_request":"Execute CR-102 for billing scaling."}'
 ```
@@ -128,6 +135,7 @@ For a high-risk example, submit `CR-103`. The API should return an interrupt pay
 
 ```bash
 curl -sS -X POST "http://127.0.0.1:8000/runs/<RUN_ID>/resume" \
+  -H "Authorization: Bearer $VERITAS_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"decision":"approve","reviewer":"demo-reviewer","comment":"Local test only"}'
 ```
@@ -143,10 +151,15 @@ Settings are read from environment variables (Pydantic Settings). The main optio
 | `VERITAS_MODEL` | Chat model name | `gpt-4o-mini` |
 | `MCP_SERVER_URL` | MCP endpoint | `http://localhost:8001/mcp` |
 | `A2A_SPECIALIST_URL` | Specialist base URL | `http://localhost:8002` |
-| `A2A_SIGNING_SECRET` | Shared HS256 signing secret | **Insecure development fallback** |
+| `VERITAS_API_TOKEN` | Bearer token protecting control-plane routes (minimum 32 characters) | Empty; API fails closed |
+| `VERITAS_APPROVAL_SECRET` | Shared secret for short-lived, scoped MCP approval tokens (minimum 32 characters) | Empty; execution fails closed |
+| `A2A_SIGNING_SECRET` | Shared HS256 signing secret for the specialist card | Empty; agent-card endpoint fails closed |
 | `CHECKPOINT_DB` | LangGraph checkpoint database | `/tmp/veritas_checkpoints.sqlite` |
+| `VERITAS_MCP_HOST` | MCP bind address | `127.0.0.1` |
+| `VERITAS_MCP_PORT` | MCP listen port | `8001` |
+| `VERITAS_OPS_DB` | MCP SQLite registry and idempotency database | `./data/veritas_ops.sqlite` |
 
-Do not use the development signing-secret fallback outside local experiments. Configure secrets through a secret manager or protected environment injection. The current code does not yet enforce a secure secret at startup.
+Set all three secrets in `.env` to independent, randomly generated values (at least 32 characters; the example uses 64 hex characters). The API, workflow, MCP service, and specialist fail closed for missing or undersized secrets where they enforce authentication/signature checks. Inject production secrets through a secret manager, not a committed `.env` file.
 
 ## Tests and evaluation
 
@@ -168,25 +181,27 @@ The evaluation runner invokes the graph while replacing the MCP and specialist n
 
 The following gaps must be addressed before any production deployment:
 
-1. **No API authentication or authorization.** The control-plane endpoints and MCP mutation tool are not protected by an identity/access-control layer.
-2. **Approval is not independently enforced at the tool boundary.** The MCP mutation endpoint trusts caller-supplied reviewer data; a caller can bypass the intended workflow unless the tool service verifies an approval authorization itself.
-3. **Idempotency is incomplete.** The MCP service accepts an idempotency key but does not persist or validate it. The current status check is not a complete idempotency ledger and is not sufficient for concurrent requests.
-4. **HITL edit path needs hardening.** Edited change IDs are not re-fetched and revalidated against the risk assessment and authorization context before execution.
-5. **Development secrets are unsafe.** The specialist has a hard-coded fallback signing secret. HS256 also relies on both services sharing the same secret.
-6. **Persistence is demo-oriented.** Services use fixed `/tmp` database paths, and the specialist task store is process memory. Backup, migration, retention, and multi-worker behavior are not addressed.
+1. **API authentication is now token-based, not identity-based.** The control plane requires a configured bearer token and fails closed if it is missing or shorter than 32 characters. This is a single shared credential, not user identity, role-based access control, or an enterprise identity integration.
+2. **MCP approval boundary is hardened with scoped tokens.** The workflow signs short-lived HS256 tokens bound to the change ID, reviewer, run ID, and idempotency key; MCP verifies issuer, audience, expiry, scope, and those bindings. The shared secret must be injected securely and rotated operationally; HS256 means both services share trust material.
+3. **Idempotency ledger added in this branch.** The MCP service now stores idempotency keys and responses in SQLite, serializes mutations with `BEGIN IMMEDIATE`, and rejects reuse of a key for a different change. This still does not make an external side effect exactly-once if a future real executor fails between the external action and local commit.
+4. **HITL edit is disabled.** Only approve/reject decisions are accepted until a safe edit flow can re-fetch the target, rerun risk assessment, and request a new approval. The workflow also re-fetches the change record immediately before mutation and rejects non-pending records.
+5. **A2A trust remains symmetric.** The hard-coded fallback has been removed and the agent-card endpoint fails closed without a sufficiently long configured secret. HS256 is still a shared-secret MAC, not asymmetric public-key identity; add key rotation and managed trust before deployment.
+6. **Persistence is demo-oriented.** The MCP registry path is now configurable and defaults to a project-local SQLite file; the specialist task store remains process memory, and the LangGraph checkpoint default remains `/tmp`. Backup, migration, retention, and multi-worker behavior are not addressed.
 7. **Operational controls are incomplete.** Rate limiting, request-size limits, structured audit events, correlation IDs, graceful dependency failure handling, metrics, tracing, and deployment health/readiness checks need implementation.
 8. **Evaluation scope is limited.** The benchmark uses mocked service boundaries and should not be used to claim real-world reliability or safety guarantees.
 
 ## Roadmap
 
-- [ ] Enforce authentication and role-based authorization at every externally reachable endpoint.
-- [ ] Require signed, scoped, expiring approval tokens at the MCP mutation boundary.
-- [ ] Implement a transactional idempotency ledger with unique constraints and concurrency tests.
-- [ ] Re-fetch and revalidate all edited plans before approval and execution.
-- [ ] Remove insecure secret defaults; support key rotation and explicit trust configuration.
+- [x] Add fail-closed bearer-token authentication to the control-plane routes.
+- [ ] Add identity-provider integration and role-based authorization at every externally reachable endpoint.
+- [x] Require signed, scoped, expiring approval tokens at the MCP mutation boundary.
+- [x] Implement a transactional SQLite idempotency ledger with unique constraints and concurrency regression tests.
+- [x] Disable edited plans until a full re-assessment and re-approval flow is implemented; re-fetch the registry record before execution.
+- [x] Remove the A2A hard-coded signing-secret fallback and fail closed when it is not configured.
+- [ ] Add key rotation and managed trust configuration (prefer asymmetric signatures).
 - [ ] Replace demo persistence with configurable durable storage, migrations, backup, and retention.
 - [ ] Add security tests, API contract tests, concurrency tests, and failure-injection tests.
-- [ ] Add CI for formatting, static checks, dependency/security scanning, and test execution.
+- [x] Add pull-request CI for the test suite. Formatting, static checks, and dependency/security scanning remain outstanding.
 - [ ] Add observability, rate limiting, health/readiness checks, and deployment documentation.
 - [ ] Validate protocol compatibility against the relevant MCP and A2A specifications.
 
