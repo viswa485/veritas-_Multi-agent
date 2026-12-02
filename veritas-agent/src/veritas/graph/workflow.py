@@ -88,7 +88,23 @@ async def intake_and_lookup_node(state: WorkflowState) -> dict[str, Any]:
 async def a2a_risk_assessment_node(state: WorkflowState) -> dict[str, Any]:
     record = state["change_record"]
     assert record is not None
-    assessment = await call_a2a_risk_specialist(record)
+    assessment = dict(await call_a2a_risk_specialist(record))
+
+    # Enforce the minimum approval policy locally. A specialist response can add
+    # risk, but it cannot downgrade a registry-declared high/critical change.
+    declared_risk = str(record.get("risk_level", "medium")).lower()
+    sensitive_service = any(token in str(record.get("service", "")).lower() for token in ("prod", "auth"))
+    irreversible_action = any(
+        token in str(record.get("action", "")).lower()
+        for token in ("drop", "delete", "rotate", "migrate")
+    )
+    local_hitl_required = (
+        declared_risk in {"high", "critical"}
+        or (sensitive_service and irreversible_action)
+    )
+    assessment["requires_human_approval"] = bool(
+        assessment.get("requires_human_approval", False) or local_hitl_required
+    )
     proposal = await select_tool_action(state["user_request"], record, assessment)
     plan = PlannedAction(**proposal)
     return {
