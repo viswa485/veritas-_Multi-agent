@@ -39,8 +39,10 @@ def _validate_startup_configuration() -> None:
         load_key_material(settings.a2a_signing_public_key, settings.a2a_signing_public_key_file, "A2A_SIGNING_PUBLIC_KEY"),
         "A2A_SIGNING_PUBLIC_KEY",
     )
-    if not settings.a2a_api_token:
-        raise RuntimeError("A2A_API_TOKEN must be configured; refusing unauthenticated service calls.")
+    if len(settings.a2a_api_token) < 32:
+        raise RuntimeError("A2A_API_TOKEN must contain at least 32 characters.")
+    if len(settings.mcp_api_token) < 32:
+        raise RuntimeError("MCP_API_TOKEN must contain at least 32 characters.")
     try:
         token_map = json.loads(settings.veritas_api_tokens_json)
     except json.JSONDecodeError as exc:
