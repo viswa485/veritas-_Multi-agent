@@ -21,7 +21,7 @@ class HumanDecision(BaseModel):
     decision: Literal["approve", "edit", "reject"]
     reviewer: str = Field(..., min_length=2, max_length=128)
     edited_change_id: str | None = Field(default=None, pattern=r"^CR-\d+$", max_length=32)
-    comment: str = Field(default="", max_length=1000)
+    comment: str = Field(min_length=10, max_length=1000)
 
 
 class WorkflowState(TypedDict):
