@@ -63,10 +63,14 @@ def _init_db() -> None:
                 permit_jti TEXT NOT NULL UNIQUE,
                 approved_by TEXT NOT NULL,
                 approval_method TEXT NOT NULL,
+                review_comment TEXT NOT NULL DEFAULT '',
                 executed_at TEXT NOT NULL
             )
             """
         )
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(execution_events)").fetchall()}
+        if "review_comment" not in columns:
+            conn.execute("ALTER TABLE execution_events ADD COLUMN review_comment TEXT NOT NULL DEFAULT ''")
         if os.getenv("VERITAS_DEMO_MODE", "false").lower() in {"1", "true", "yes"}:
             conn.executemany(
                 """
@@ -102,6 +106,7 @@ def execute_change_request(
     change_id: str,
     approval_token: str,
     idempotency_key: str,
+    review_comment: str = "",
 ) -> dict[str, Any]:
     """
     Atomically execute a local demo-record transition after verifying a short-lived,
@@ -127,6 +132,7 @@ def execute_change_request(
             action=row["action"],
             risk_level=row["risk_level"],
             idempotency_key=idempotency_key,
+            review_comment=review_comment,
         )
 
         prior_key = conn.execute(
@@ -164,8 +170,8 @@ def execute_change_request(
         conn.execute(
             """
             INSERT INTO execution_events
-                (change_id, idempotency_key, permit_jti, approved_by, approval_method, executed_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+                (change_id, idempotency_key, permit_jti, approved_by, approval_method, review_comment, executed_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 change_id,
@@ -173,6 +179,7 @@ def execute_change_request(
                 claims["jti"],
                 claims["sub"],
                 claims["approval_method"],
+                review_comment,
                 datetime.now(timezone.utc).isoformat(),
             ),
         )
