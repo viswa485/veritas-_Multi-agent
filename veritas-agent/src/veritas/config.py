@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     mcp_server_url: str = "http://127.0.0.1:8001/mcp"
     mcp_db_path: str = "./data/veritas_ops.db"
+    mcp_api_token: str = ""
     mcp_bind_host: str = "127.0.0.1"
     mcp_port: int = 8001
 
