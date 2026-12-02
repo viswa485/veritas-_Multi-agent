@@ -15,7 +15,7 @@
 
 1. **Strict Protocol Layering (MCP vs. A2A v1.0)**
    - **Model Context Protocol (MCP):** Separates orchestration from tool execution through a FastMCP Streamable HTTP server (`:8001`) backed by a local SQLite demo registry.
-   - **Agent2Agent (A2A) v1.0:** Delegates blast-radius analysis to an independent specialist microservice (`:8002`) discovered via `/.well-known/agent-card.json` and authenticated with cryptographic **JWS (JSON Web Signature)** verification prior to JSON-RPC 2.0 `tasks/send` invocation.
+   - **Agent2Agent (A2A):** Delegates blast-radius assessment to a separate specialist (`:8002`), discovered through `/.well-known/agent-card.json`; the orchestrator verifies its HS256 JWS before sending JSON-RPC 2.0 `tasks/send`.
 2. **LLM-Driven Tool Calling & Structured Planning**
    - Uses LangChain `ChatOpenAI` with Pydantic structured outputs (`with_structured_output`) for intake extraction and `bind_tools` for explicit tool selection, with a deterministic zero-cost fallback when `OPENAI_API_KEY` is unset.
 3. **Idempotent, Checkpointed Human-in-the-Loop (HITL)**
@@ -59,10 +59,10 @@ Open three terminals:
 uv run python services/mcp_server/server.py
 
 # Terminal 2: A2A v1.0 Risk Specialist (:8002)
-uv run uvicorn services.a2a_specialist.server:app --host 0.0.0.0 --port 8002
+uv run uvicorn services.a2a_specialist.server:app --host 127.0.0.1 --port 8002
 
 # Terminal 3: FastAPI + LangGraph Control Plane (:8000)
-uv run uvicorn veritas.api.main:app --host 0.0.0.0 --port 8000
+uv run uvicorn veritas.api.main:app --host 127.0.0.1 --port 8000
 ```
 
 ### 4. Test Live Workflows
@@ -111,7 +111,7 @@ curl -s -X POST "http://localhost:8000/runs/${RUN_ID}/resume" \
 - The benchmark runner mocks MCP and A2A network calls; passing it does not demonstrate live service interoperability.
 - The A2A Agent Card uses shared-secret HS256 signing. Set a strong private `A2A_SIGNING_SECRET` consistently for both services and replace the development default before any deployment.
 - The MCP server writes to a local SQLite database under `/tmp` and seeds demonstration change requests. Do not connect it to production change data.
-- The FastAPI endpoints shown here do not provide a complete production authentication, authorization, audit-retention or deployment model. Keep the services on localhost for this prototype.
+- The FastAPI endpoints shown here do not provide a complete production authentication, authorization, audit-retention or deployment model. The MCP server currently binds to `0.0.0.0` by default; run it only in an isolated trusted development environment and do not expose its port publicly.
 - This is a research/reference implementation, not a production change-management product or a security certification.
 
 ## Repository Layout
@@ -125,6 +125,9 @@ repository/
     ├── LICENSE
     ├── README.md
     ├── pyproject.toml
+    ├── docs/assets/
+    │   ├── veritas-architecture.svg
+    │   └── iteration-scores.svg
     ├── services/
     │   ├── mcp_server/server.py
     │   └── a2a_specialist/server.py
