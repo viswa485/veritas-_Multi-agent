@@ -14,9 +14,10 @@ class PlannedAction(BaseModel):
 
 
 class HumanDecision(BaseModel):
-    decision: Literal["approve", "edit", "reject"]
+    # Editing is intentionally disabled until the edited target can be re-looked-up,
+    # re-assessed, and re-approved as a new decision.
+    decision: Literal["approve", "reject"]
     reviewer: str = Field(..., min_length=2)
-    edited_change_id: str | None = None
     comment: str = ""
 
 
