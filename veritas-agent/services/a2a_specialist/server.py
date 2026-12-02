@@ -34,9 +34,9 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def _change_fingerprint(record: dict[str, Any]) -> str:
-    fields = {key: record.get(key) for key in (\"id\", \"service\", \"action\", \"risk_level\")}
-    canonical = json.dumps(fields, sort_keys=True, separators=(\",\", \":\"))
-    return hashlib.sha256(canonical.encode(\"utf-8\")).hexdigest()
+    fields = {key: record.get(key) for key in ("id", "service", "action", "risk_level")}
+    canonical = json.dumps(fields, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 @app.get("/.well-known/agent-card.json")
