@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hmac
+import hashlib
 import json
 import uuid
 from pathlib import Path
@@ -74,6 +75,7 @@ def issue_execution_permit(
     risk_level: str,
     run_id: str,
     lifetime_seconds: int = 180,
+    review_comment: str = "",
 ) -> str:
     """Issue a short-lived, signed, action-scoped permit for one MCP mutation."""
     if approval_method not in {"human", "low_risk_policy"}:
@@ -88,6 +90,7 @@ def issue_execution_permit(
         "aud": "veritas-mcp",
         "sub": reviewer,
         "approval_method": approval_method,
+        "review_comment_sha256": hashlib.sha256(review_comment.encode("utf-8")).hexdigest(),
         "change_id": change_id,
         "action": action,
         "risk_level": risk_level.lower(),
@@ -108,6 +111,7 @@ def verify_execution_permit(
     action: str,
     risk_level: str,
     idempotency_key: str,
+    review_comment: str = "",
 ) -> dict[str, Any]:
     """Verify issuer, audience, expiry and exact change scope before any database mutation."""
     try:
@@ -128,6 +132,7 @@ def verify_execution_permit(
         or claims.get("action") != action
         or claims.get("risk_level") != risk_level.lower()
         or idempotency_key != expected_key
+        or claims.get("review_comment_sha256") != hashlib.sha256(review_comment.encode("utf-8")).hexdigest()
     ):
         raise PermissionError("Execution permit scope does not match the requested mutation.")
     if risk_level.lower() != "low" and claims.get("approval_method") != "human":
