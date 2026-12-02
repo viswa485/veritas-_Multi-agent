@@ -163,6 +163,34 @@ async def start_run(
     }
 
 
+@app.get("/runs/{run_id}")
+async def get_run(
+    run_id: str,
+    principal: str = Depends(authenticated_principal),
+) -> dict[str, Any]:
+    if graph_app is None:
+        raise HTTPException(status_code=503, detail="Workflow engine is not ready.")
+    config = {"configurable": {"thread_id": run_id}}
+    snapshot = await graph_app.aget_state(config)
+    if not snapshot.values:
+        raise HTTPException(status_code=404, detail="Run not found.")
+
+    requester = snapshot.values.get("requester")
+    try:
+        reviewer_ids = json.loads(settings.veritas_reviewer_identities_json)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=503, detail="Reviewer roles are not configured.") from exc
+    if principal != requester and principal not in reviewer_ids:
+        raise HTTPException(status_code=403, detail="This identity cannot view the requested run.")
+
+    return {
+        "run_id": run_id,
+        "status": "awaiting_human_review" if snapshot.next else snapshot.values.get("final_status", "unknown"),
+        "next": list(snapshot.next),
+        "state": snapshot.values,
+    }
+
+
 @app.post("/runs/{run_id}/resume")
 async def resume_run(
     run_id: str,
