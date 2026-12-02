@@ -38,7 +38,7 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-          cache-dependency-glob: veritas-agent/uv.lock
+          cache-dependency-glob: veritas-agent/pyproject.toml
 
       - name: Install dependencies
         run: uv sync --extra dev
