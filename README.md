@@ -44,7 +44,7 @@ uv sync --extra dev
 cp .env.example .env
 ```
 
-Edit `.env` and replace all three secret placeholders with separate random values. Generate each using:
+Edit `.env` and replace all four secret placeholders with separate random values. Generate each using:
 
 ```bash
 openssl rand -hex 32
@@ -78,7 +78,7 @@ The latest completed GitHub Actions run (run 108) passed **17 tests on Python 3.
 
 ## Production gaps
 
-The current controls are meaningful hardening for a prototype, not proof of production readiness. Still required are per-user identity and RBAC, managed key lifecycle and asymmetric trust, authentication for the A2A RPC endpoint, durable A2A task storage, database migrations/backups/retention, rate limiting, structured audit and telemetry, health/readiness endpoints, automated vulnerability scanning, a committed dependency lockfile, protocol conformance tests, and deployment hardening. Dependabot is configured for weekly dependency and GitHub Actions updates.
+The current controls are meaningful hardening for a prototype, not proof of production readiness. Still required are per-user identity and RBAC, managed key lifecycle and asymmetric trust, authentication/authorization for MCP read/resource surfaces, durable A2A task storage, database migrations/backups/retention, rate limiting, structured audit and telemetry, health/readiness endpoints, automated vulnerability scanning, a committed dependency lockfile, protocol conformance tests, and deployment hardening. The A2A RPC endpoint now requires short-lived, change-scoped bearer tokens. Dependabot is configured for weekly dependency and GitHub Actions updates.
 
 The evaluation harness uses mocked service boundaries. Its metrics must not be presented as live-system reliability or safety guarantees.
 
