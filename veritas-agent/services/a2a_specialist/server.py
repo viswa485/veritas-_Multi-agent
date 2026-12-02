@@ -5,7 +5,7 @@ import json
 import sqlite3
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -87,7 +87,7 @@ def liveness() -> dict[str, str]:
 @app.get("/.well-known/agent-card.json")
 def agent_card() -> dict[str, Any]:
     """Publish a short-lived, asymmetric JWS-signed Agent Card."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     card = {
         "protocolVersion": "1.0",
         "name": "veritas-risk-specialist",
@@ -170,7 +170,7 @@ def handle_rpc(
         "task_id": params.task_id,
         "status": {
             "state": "completed",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         },
         "artifacts": [
             {
@@ -192,6 +192,6 @@ def handle_rpc(
                 result_json = excluded.result_json,
                 updated_at = excluded.updated_at
             """,
-            (params.task_id, json.dumps(task_record, sort_keys=True), datetime.now(timezone.utc).isoformat()),
+            (params.task_id, json.dumps(task_record, sort_keys=True), datetime.now(UTC).isoformat()),
         )
     return {"jsonrpc": "2.0", "id": req.id, "result": task_record}
