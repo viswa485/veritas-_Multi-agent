@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     a2a_api_token: str = ""
 
     veritas_approval_private_key: str = ""
+    veritas_approval_public_key: str = ""
     veritas_api_tokens_json: str = ""
 
     checkpoint_db: str = "./data/veritas_checkpoints.sqlite"
