@@ -13,7 +13,7 @@ from fastapi import FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from veritas.config import settings
-from veritas.security import require_private_key
+from veritas.security import load_key_material, require_private_key
 
 app = FastAPI(title="VERITAS A2A Risk-Analysis Specialist", version="1.1.0")
 
@@ -102,7 +102,7 @@ def agent_card() -> dict[str, Any]:
         "exp": now + timedelta(minutes=5),
     }
     private_key = require_private_key(
-        settings.a2a_signing_private_key,
+        load_key_material(settings.a2a_signing_private_key, settings.a2a_signing_private_key_file, "A2A_SIGNING_PRIVATE_KEY"),
         "A2A_SIGNING_PRIVATE_KEY",
     )
     signature = jwt.encode(signed_claims, private_key, algorithm="RS256")
