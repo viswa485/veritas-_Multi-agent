@@ -24,7 +24,13 @@ def locate_first_failure(
     guaranteed to be monotonic over a trace, so binary search could skip an
     earlier failure. The trace must be ordered by ascending step number.
     """
+    previous_step = 0
     for event in trace:
+        step = event.get("step")
+        if step is not None:
+            if not isinstance(step, int) or step <= previous_step:
+                raise ValueError("Execution trace steps must be strictly increasing integers.")
+            previous_step = step
         if step_is_corrupted(event):
             return FailureAttribution(
                 responsible_agent=str(event.get("agent", "unknown")),
