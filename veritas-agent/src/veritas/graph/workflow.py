@@ -342,7 +342,9 @@ async def execute_action_node(state: WorkflowState) -> dict[str, Any]:
         action=str(record["action"]),
         risk_level=risk_level,
         run_id=state["run_id"],
+        review_comment=str(human_decision.get("comment", "")) if approval_method == "human" else "",
     )
+    review_comment = str(human_decision.get("comment", "")) if approval_method == "human" else ""
     idempotency_key = f"{state['run_id']}:{plan['change_id']}"
     result = await call_mcp_tool(
         "execute_change_request",
@@ -350,6 +352,7 @@ async def execute_action_node(state: WorkflowState) -> dict[str, Any]:
             "change_id": plan["change_id"],
             "approval_token": permit,
             "idempotency_key": idempotency_key,
+            "review_comment": review_comment,
         },
     )
     return {
