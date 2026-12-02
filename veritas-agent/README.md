@@ -2,150 +2,196 @@
 
 **Verifiable, Evaluable, Resilient Inter-protocol Task-orchestration for Agentic Systems**
 
-[![CI](https://github.com/viswa485/veritas-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/viswa485/veritas-agent/actions/workflows/ci.yml)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![CI](https://github.com/viswa485/veritas-_Multi-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/viswa485/veritas-_Multi-agent/actions/workflows/ci.yml)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-**VERITAS-Agent** is a research-grade reference implementation for high-reliability agentic workflows. It addresses four failure modes common in production LLM agents: tight tool-agent coupling, non-idempotent human-in-the-loop (HITL) pauses, unverified cross-agent delegation, and single-run evaluation bias.
+VERITAS-Agent is a **security-hardened research prototype** for checkpointed, human-supervised agent workflows. It demonstrates structured intake, protocol-separated tool access, independent risk assessment, policy validation, authenticated human approval, action-scoped execution permits, durable local checkpoints and repeatable offline evaluation.
 
----
+> **Important scope boundary:** this project is not a production change-management service. The included MCP registry is a local SQLite demonstration database; the risk specialist is rule-based; the benchmark mocks MCP/A2A calls; and the API's configured bearer-token map is a local authentication mechanism, not an enterprise identity provider. Do not connect this prototype to real production infrastructure.
 
-## Core Architectural Invariants
+## What is implemented
 
-1. **Strict Protocol Layering (MCP vs. A2A v1.0)**
-   - **Model Context Protocol (MCP):** Decouples agent reasoning from tool execution via a standalone FastMCP Streamable HTTP server (`:8001`).
-   - **Agent2Agent (A2A) v1.0:** Delegates blast-radius analysis to an independent specialist microservice (`:8002`) discovered via `/.well-known/agent-card.json` and authenticated with cryptographic **JWS (JSON Web Signature)** verification prior to JSON-RPC 2.0 `tasks/send` invocation.
-2. **LLM-Driven Tool Calling & Structured Planning**
-   - Uses LangChain `ChatOpenAI` with Pydantic structured outputs (`with_structured_output`) for intake extraction and `bind_tools` for explicit tool selection, with a deterministic zero-cost fallback when `OPENAI_API_KEY` is unset.
-3. **Idempotent, Checkpointed Human-in-the-Loop (HITL)**
-   - Built on **LangGraph 1.x** `interrupt()` and `Command(resume=...)` backed by persistent `AsyncSqliteSaver` checkpoints.
-   - Side-effecting MCP mutations are strictly isolated in a downstream execution node (`execute_action`) *after* `human_review_gate`, guaranteeing zero duplicate side effects when LangGraph replays an interrupted node upon resume.
-4. **Reliability Evaluation Beyond Single-Run Accuracy ($\text{pass}^k$) & Automated Failure Attribution**
-   - Evaluates both capability ($\text{pass}@k$) and consecutive-trial reliability ($\text{pass}^k = \mathbb{E}[\binom{c}{k}/\binom{n}{k}]$) across a 30-task golden benchmark (`low_risk`, `high_risk`, `critical_risk`, `hitl_reject`, `invalid_id`, `missing_id`, `adversarial`, `ambiguous`).
-   - Implements $O(\log T)$ binary-search trajectory localization over structured execution traces to pinpoint the exact **responsible agent**, **decisive error step**, and **failure taxonomy class**.
+| Area | Current implementation |
+|---|---|
+| Control plane | FastAPI run creation, run status, readiness/liveness and authenticated resume API |
+| Orchestration | LangGraph graph with deterministic validation, risk routing and SQLite checkpoints |
+| LLM planning | LangChain structured extraction/tool selection when configured; deterministic fallback for offline mode |
+| Tool integration | FastMCP Streamable HTTP service with a separate service token |
+| Specialist delegation | A2A-style Agent Card, RS256 JWS verification, authenticated JSON-RPC endpoint and persisted task records |
+| Human approval | Reviewer identity mapped from an API bearer token; reviewer allowlist; checkpoint/resume |
+| Mutation guard | Short-lived RS256 permit scoped to run, change ID, action, risk and reviewer-comment digest; independently verified by MCP |
+| State change | SQLite transaction, unique idempotency key and execution audit event |
+| Evaluation | 30-task deterministic offline graph regression harness, pass@k, pass^k, HITL precision/recall/F1 and failure localization |
 
----
+## Architecture
 
-## System Architecture
+The API accepts a run request from an authenticated principal. The graph resolves a change request through MCP, obtains a separately signed A2A risk assessment, and validates the exact target and risk classification before routing. Every non-low-risk action requires a reviewer decision. Before a mutation, the orchestrator signs a short-lived permit; the MCP server independently verifies its signature and action scope inside the execution path.
 
-```text
-                        ┌─────────────────────────────────────────────┐
-                        │        FastAPI Control Plane (:8000)        │
-                        │  POST /runs | GET /runs/{id} | POST /resume │
-                        └──────────────────────┬──────────────────────┘
-                                               │
-                        ┌──────────────────────▼──────────────────────┐
-                        │     LangGraph 1.x Orchestrator (Stateful)   │
-                        │  ┌─────────┐   ┌────────────┐   ┌────────┐  │
-                        │  │ Planner ├──►│ Validation ├──►│ Risk   │  │
-                        │  └─────────┘   │ Checkpoint │   │ Router │  │
-                        │       ▲        └────────────┘   └───┬────┘  │
-                        │       │                    ┌────────┴─────┐ │
-                        │       │                    ▼              ▼ │
-                        │       │              [Safe Exec]   [HITL Gate]
-                        │       │                    │        interrupt()
-                        └───────┴────────┬───────────┴──────────┬─────┘
-                                         │                      │
-               ┌─────────────────────────▼─────┐    ┌───────────▼─────────────────┐
-               │   A2A v1.0 Specialist (:8002) │    │   MCP Tool Server (:8001)   │
-               │ /.well-known/agent-card.json  │    │  FastMCP (Streamable HTTP)  │
-               │  JWS Verified + JSON-RPC 2.0  │    │  Typed, Idempotent Tools    │
-               └───────────────┬───────────────┘    └─────────────────────────────┘
-                               │
-               ┌───────────────▼───────────────┐
-               │  Evaluation & AFA Harness     │
-               │  30-Task Benchmark -> pass^k  │
-               │  Binary-Search Failure Judge  │
-               └───────────────────────────────┘
+```mermaid
+flowchart TD
+  Client[Authenticated API client] --> API[FastAPI control plane]
+  API -->|thread + checkpoint| Graph[LangGraph orchestrator]
+  Graph --> Intake[Structured intake / deterministic fallback]
+  Intake -->|service token| MCPRead[MCP read-only lookup]
+  MCPRead --> Graph
+  Graph -->|fetch Agent Card| A2A[A2A risk specialist]
+  A2A -->|RS256 JWS card + authenticated JSON-RPC| Graph
+  Graph --> Validate[Pydantic + target binding + risk policy]
+  Validate -->|low risk only| Auto[Low-risk policy route]
+  Validate -->|medium / high / critical| Review[HITL interrupt + SQLite checkpoint]
+  Review -->|reject| Stop[Stop without mutation]
+  Review -->|approve / edit| Reassess[Re-lookup + re-assess + re-validate]
+  Reassess --> Validate
+  Auto --> Permit[Issue 180-second action-scoped RS256 permit]
+  Review -->|approved| Permit
+  Permit -->|MCP service token + permit + idempotency key| Execute[MCP mutation guard]
+  Execute --> Audit[Atomic SQLite state transition + audit event]
+  Graph --> Checkpoint[SQLite workflow checkpoints]
+  Benchmark[Offline benchmark runner] -. mocked MCP / A2A .-> Graph
 ```
 
----
+## Security controls and trust boundaries
 
-## Quick Start (`uv`)
+**Authentication and reviewer identity.** The API requires a bearer token. A server-side map resolves the token to an identity; the request body cannot choose the reviewer. Only identities listed in the reviewer allowlist may approve, edit or reject a paused run. Use separate operator and reviewer credentials.
 
-### 1. Install & Run Automated Tests
+**Independent mutation authorization.** The MCP server does not trust a workflow status flag or a caller-supplied reviewer name. It requires its own service token and a signed RS256 permit. The MCP side checks issuer, audience, expiry, run/change/action/risk binding, idempotency key, approval method and the digest of the review comment against the current database record.
+
+**Fail-closed risk routing.** Medium, high, critical and unknown risk values require human review or fail validation. A high risk level cannot be downgraded by the specialist's decision. An edited change ID is looked up, risk-assessed and validated again before any execution.
+
+**A2A trust.** The orchestrator pins the configured RS256 public key, verifies issuer/audience/expiry and signed Agent Card fields, checks the configured endpoint and authenticates RPC calls. The specialist does not use a built-in signing-secret fallback.
+
+**Persistence and replay.** MCP execution uses a SQLite transaction, a unique idempotency key and an audit row. LangGraph checkpoints are stored separately. These are local persistence controls, not highly available or tamper-proof enterprise audit storage.
+
+## Quick start (local demonstration)
+
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), and OpenSSL.
+
+Clone the actual repository and enter the nested Python project:
+
 ```bash
-git clone https://github.com/viswa485/veritas-agent.git
-cd veritas-agent
+git clone https://github.com/viswa485/veritas-_Multi-agent.git
+cd veritas-_Multi-agent/veritas-agent
 uv sync --extra dev
+```
+
+Generate local RSA keys and separate random service/API tokens. The script refuses to overwrite an existing .env file and creates local sample data directories:
+
+```bash
+bash scripts/bootstrap-local-secrets.sh
+```
+
+The script creates private files under secrets/ and a local .env. Keep them private; the repository ignores .env, secrets/, data/ and virtual environments. Set OPENAI_API_KEY in .env only when you want the optional live LLM path. Without it, the deterministic planner fallback is used.
+
+Run tests:
+
+```bash
 uv run pytest -v
 ```
 
-### 2. Run the 30-Task Evaluation & Ablation Harness
-```bash
-uv run python -m veritas.evals.runner --version v3-veritas --trials 3
-```
+### Start the three local services
 
-### 3. Run All 3 Services Locally
-Open three terminals:
+Run each command in its own terminal, with the working directory set to veritas-agent. Source the same generated environment in each terminal:
+
 ```bash
-# Terminal 1: MCP Tool Server (:8001)
+set -a && source .env && set +a
 uv run python services/mcp_server/server.py
-
-# Terminal 2: A2A v1.0 Risk Specialist (:8002)
-uv run uvicorn services.a2a_specialist.server:app --host 0.0.0.0 --port 8002
-
-# Terminal 3: FastAPI + LangGraph Control Plane (:8000)
-uv run uvicorn veritas.api.main:app --host 0.0.0.0 --port 8000
 ```
 
-### 4. Test Live Workflows
-**Low-risk auto-execution (`CR-102`):**
 ```bash
-curl -s -X POST http://localhost:8000/runs \
-  -H "Content-Type: application/json" \
-  -d '{"user_request": "Execute CR-102 for billing scaling."}' | jq
+set -a && source .env && set +a
+uv run uvicorn services.a2a_specialist.server:app --host 127.0.0.1 --port 8002
 ```
 
-**High-risk HITL pause & resume (`CR-103`):**
 ```bash
-# 1. Trigger workflow -> pauses at human_review_gate
-RUN_ID=$(curl -s -X POST http://localhost:8000/runs \
-  -H "Content-Type: application/json" \
-  -d '{"user_request": "Execute CR-103 on prod-db"}' | jq -r '.run_id')
-
-# 2. Resume with human approval
-curl -s -X POST "http://localhost:8000/runs/${RUN_ID}/resume" \
-  -H "Content-Type: application/json" \
-  -d '{"decision": "approve", "reviewer": "sec-lead", "comment": "Verified backup snapshot"}' | jq
+set -a && source .env && set +a
+uv run uvicorn veritas.api.main:app --host 127.0.0.1 --port 8000
 ```
 
----
+The demo bootstrap enables seeded change requests CR-101, CR-102 and CR-103. All services are bound to loopback by default, except the MCP FastMCP server's bind host is configurable and should remain 127.0.0.1 for this local setup.
 
-## Iterative Evaluation Protocol ($v_1 \rightarrow v_3$)
+### Exercise the workflow
 
-| Iteration | Architectural Change | $\text{pass}@1$ | $\text{pass}^3$ (Reliability) | HITL Precision | Dominant AFA Failure Mode |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| **`v1-baseline`** | Single-prompt tool calling, no validation checkpoint, no HITL | 0.72 | 0.38 | 0.00 | `TOOL_ARGUMENT_GROUNDING_ERROR` |
-| **`v2-validated`** | Added deterministic Pydantic validation checkpoint + A2A specialist | 0.88 | 0.69 | 0.86 | `EXECUTION_OR_POLICY_ERROR` |
-| **`v3-veritas`** | Isolated idempotent `interrupt()` HITL gate + JWS-verified Agent Cards | **0.96** | **0.91** | **0.98** | Residual ambiguous user inputs |
+Load the shell credentials from .env in the terminal used for the API calls:
 
----
+```bash
+set -a && source .env && set +a
+curl -s http://127.0.0.1:8000/health/ready
+```
 
-## Repository Layout
+Start a low-risk demo run:
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/runs -H "Authorization: Bearer $VERITAS_OPERATOR_TOKEN" -H "Content-Type: application/json" -d '{"user_request":"Execute CR-102 for billing scaling."}'
+```
+
+Start a high-risk run. Its response includes a run ID and an interrupt payload; use the reviewer token to resume it:
+
+```bash
+RUN_ID=$(curl -s -X POST http://127.0.0.1:8000/runs -H "Authorization: Bearer $VERITAS_OPERATOR_TOKEN" -H "Content-Type: application/json" -d '{"user_request":"Execute CR-103 on prod-db"}' | python -c 'import json,sys; print(json.load(sys.stdin)["run_id"])')
+curl -s -X POST "http://127.0.0.1:8000/runs/$RUN_ID/resume" -H "Authorization: Bearer $VERITAS_REVIEWER_TOKEN" -H "Content-Type: application/json" -d '{"decision":"approve","comment":"Reviewed the demo change and rollback plan."}'
+```
+
+Get run state using the operator who created the run or an allowed reviewer:
+
+```bash
+curl -s "http://127.0.0.1:8000/runs/$RUN_ID" -H "Authorization: Bearer $VERITAS_OPERATOR_TOKEN"
+```
+
+These commands only mutate seeded local SQLite demonstration records. They do not make real infrastructure changes.
+
+## Evaluation
+
+Run the deterministic regression benchmark:
+
+```bash
+uv run python -m veritas.evals.runner --version local-regression --trials 3
+```
+
+The 30-task JSONL dataset covers low/high/critical risk, rejection, invalid or missing IDs, adversarial wording and ambiguity. The runner executes the LangGraph workflow with a temporary SQLite checkpointer but replaces MCP and A2A network calls with deterministic in-memory substitutes and disables the live LLM path. It reports pass@1, pass^3, HITL confusion-matrix metrics and first-failure attribution.
+
+**Evaluation disclaimer:** this is an offline orchestration regression harness, not a live-service interoperability test, an independent security evaluation or a statistically validated agent benchmark. No raw per-trial artifacts are currently published. The old v1/v2/v3 README scores have been removed from the current performance claims because their raw run artifacts are not present in the repository.
+
+## CI
+
+GitHub Actions runs on Python 3.12 and 3.13. It installs the project, runs Ruff, Bandit, the test suite, the deterministic offline benchmark and an sdist/wheel build. Passing this CI validates the tested code paths and package build; it does not validate production deployment or real MCP/A2A service interoperability.
+
+## Repository structure
 
 ```text
-veritas-agent/
-├── pyproject.toml                   # Pinned dependencies & uv/hatch config
-├── .env.example                     # LLM / vLLM / JWS configuration template
-├── .github/workflows/ci.yml         # Ruff, Mypy, Pytest, & Benchmark regression CI
-├── services/
-│   ├── mcp_server/server.py         # FastMCP Streamable HTTP tool server
-│   └── a2a_specialist/server.py     # JWS-signed A2A v1.0 specialist agent
-├── src/veritas/
-│   ├── config.py                    # Typed Pydantic settings
-│   ├── graph/
-│   │   ├── state.py                 # WorkflowState & Pydantic contracts
-│   │   ├── planner.py               # Structured LLM planner & bind_tools selector
-│   │   └── workflow.py              # LangGraph 1.x orchestrator with interrupt()
-│   ├── api/main.py                  # FastAPI control plane & HITL resume API
-│   └── evals/
-│       ├── datasets/benchmark.jsonl # 30-task golden evaluation dataset
-│       ├── metrics.py               # pass@k, pass^k, HITL precision
-│       ├── afa_judge.py             # O(log T) binary-search failure attribution
-│       └── runner.py                # Real-graph benchmark & ablation runner
-└── tests/
-    ├── test_contracts.py            # JWS spoofing & A2A/MCP contract tests
-    ├── test_hitl_idempotency.py     # Proves zero duplicate side effects on resume
-    └── test_eval_pipeline.py        # pass^k & binary-search AFA verification
+veritas-_Multi-agent/
+├── .github/workflows/ci.yml
+├── README.md
+└── veritas-agent/
+    ├── .env.example
+    ├── scripts/bootstrap-local-secrets.sh
+    ├── services/
+    │   ├── mcp_server/server.py
+    │   └── a2a_specialist/server.py
+    ├── src/veritas/
+    │   ├── api/main.py
+    │   ├── graph/
+    │   ├── evals/
+    │   ├── config.py
+    │   └── security.py
+    └── tests/
 ```
+
+## Production-readiness gate
+
+The current branch improves engineering controls, but **it is not production-ready yet**. A real production deployment still requires, at minimum:
+
+1. OIDC/SSO or an enterprise identity provider, MFA, role lifecycle/revocation and short-lived user tokens instead of a static local bearer-token map.
+2. A managed secrets/KMS/HSM solution, key rotation/revocation, and a documented incident-response process.
+3. TLS/mTLS, network segmentation, rate limits, request quotas, API abuse protection and secure service-to-service identity.
+4. A production database with migrations, backup/restore drills, HA, retention controls and tamper-evident audit storage.
+5. Real adapters with downstream idempotency guarantees and integration tests against a non-production change-management environment.
+6. Independently validated risk policy, threat modelling, adversarial test coverage and human-factors review. The included risk specialist is a deterministic heuristic.
+7. Observability: correlated traces, metrics, structured redacted logs, alerting, SLOs and operational runbooks.
+8. Deployment hardening: container/image scanning, SBOM, pinned and reviewed dependencies, least-privilege runtime, patch process and penetration testing.
+
+See [../SECURITY.md](../SECURITY.md) for the threat model and deployment checklist. Treat this project as a hardened portfolio/research prototype until those deployment-specific controls are implemented and independently validated.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
