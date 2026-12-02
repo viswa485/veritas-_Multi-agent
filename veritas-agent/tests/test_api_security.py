@@ -115,8 +115,9 @@ def test_resume_requires_reviewer_role_and_uses_authenticated_identity(monkeypat
     from veritas.api import main as api_main
 
     class Snapshot:
-        values = {"requester": "operator"}
-        next = ("human_review_gate",)
+        def __init__(self):
+            self.values = {"requester": "operator"}
+            self.next = ("human_review_gate",)
 
     class FakeGraph:
         def __init__(self):
