@@ -70,13 +70,17 @@ def test_mcp_mutation_requires_signed_human_approval_and_is_idempotent(tmp_path,
             "SELECT status FROM change_requests WHERE id = 'CR-101'"
         ).fetchone()
         event = conn.execute(
-            "SELECT approved_by, approval_method, review_comment FROM execution_events WHERE change_id = 'CR-101'"
+            "SELECT approved_by, approval_method, review_comment, run_id, service, action, risk_level FROM execution_events WHERE change_id = 'CR-101'"
         ).fetchone()
     assert row == ("executed",)
     assert event == (
         "sec-lead",
         "human",
         "Approved after checking the rollback plan.",
+        "run-101",
+        "auth-gateway",
+        "rotate-jwt-key",
+        "high",
     )
 
 
