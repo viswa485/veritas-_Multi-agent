@@ -1,0 +1,10 @@
+veritas-agent/.env
+veritas-agent/.env.*
+!veritas-agent/.env.example
+veritas-agent/secrets/
+veritas-agent/data/
+veritas-agent/.venv/
+__pycache__/
+*.py[cod]
+*.sqlite
+*.sqlite3

@@ -1,0 +1,59 @@
+name: VERITAS-Agent CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: veritas-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Python ${{ matrix.python-version }} quality and tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    defaults:
+      run:
+        working-directory: veritas-agent
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          enable-cache: true
+          cache-dependency-glob: veritas-agent/pyproject.toml
+
+      - name: Install project and development dependencies
+        run: uv sync --extra dev
+
+      - name: Lint
+        run: uv run ruff check src services tests
+
+      - name: Security static analysis
+        run: uv run bandit -q -r src services -x tests
+
+      - name: Run unit and integration tests
+        run: uv run pytest -q
+
+      - name: Run deterministic offline workflow benchmark
+        run: uv run python -m veritas.evals.runner --version ci-regression --trials 3
+
+      - name: Build source and wheel distributions
+        run: uv run python -m build --sdist --wheel
