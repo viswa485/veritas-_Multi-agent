@@ -9,9 +9,9 @@ import jwt
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
-from pydantic import ValidationError
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
+from pydantic import ValidationError
 
 from veritas.config import settings
 from veritas.graph.planner import extract_intake, select_tool_action
