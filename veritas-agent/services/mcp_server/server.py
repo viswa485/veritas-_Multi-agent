@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import sqlite3
@@ -28,7 +29,6 @@ def _connect() -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout = 15000")
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
 
@@ -43,6 +43,7 @@ def _connection():
 
 def _init_db() -> None:
     with _connection() as conn:
+        conn.execute("PRAGMA journal_mode = WAL")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS change_requests (
@@ -88,9 +89,17 @@ def _init_db() -> None:
 _init_db()
 
 
+def _authenticate_service(service_token: str) -> None:
+    if not settings.mcp_api_token:
+        raise PermissionError("MCP_API_TOKEN is not configured; refusing unauthenticated tool access.")
+    if not service_token or not hmac.compare_digest(service_token, settings.mcp_api_token):
+        raise PermissionError("MCP service authentication failed.")
+
+
 @mcp.tool()
-def query_change_request(change_id: str) -> dict[str, Any]:
+def query_change_request(change_id: str, service_token: str) -> dict[str, Any]:
     """Read-only lookup of a change request by its identifier."""
+    _authenticate_service(service_token)
     with _connection() as conn:
         row = conn.execute(
             "SELECT id, service, action, status, risk_level FROM change_requests WHERE id = ?",
@@ -106,12 +115,14 @@ def execute_change_request(
     change_id: str,
     approval_token: str,
     idempotency_key: str,
+    service_token: str,
     review_comment: str = "",
 ) -> dict[str, Any]:
     """
     Atomically execute a local demo-record transition after verifying a short-lived,
     action-scoped RS256 permit issued by the authenticated VERITAS API.
     """
+    _authenticate_service(service_token)
     if not approval_token or not idempotency_key:
         raise ValueError("A signed approval_token and idempotency_key are required.")
 
