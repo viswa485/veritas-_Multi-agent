@@ -74,7 +74,7 @@ See the [detailed setup, service commands, configuration, test scope and limitat
 
 ## Verification
 
-The latest completed GitHub Actions run (run 120) passed **20 tests on Python 3.12** and **20 tests on Python 3.13**. Ruff passed on both versions. Pytest emitted one non-blocking upstream Starlette/AnyIO deprecation warning. The workflow runs both checks on pull requests and pushes to `main`.
+The latest completed GitHub Actions matrix passed **20 tests on Python 3.12** and **20 tests on Python 3.13**. Ruff passed on both versions. Pytest emitted one non-blocking upstream Starlette/AnyIO deprecation warning. The workflow runs both checks on pull requests and pushes to `main`.
 
 ## Production gaps
 
