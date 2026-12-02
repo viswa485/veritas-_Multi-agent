@@ -164,7 +164,7 @@ Set all three secrets in `.env` to independent, randomly generated values (at le
 
 ## Tests and evaluation
 
-The latest completed GitHub Actions run (run 106) passed **17 tests on Python 3.12** and **17 tests on Python 3.13**. Ruff passed on both versions (`All checks passed!`). Pytest reported one non-blocking upstream deprecation warning from Starlette using AnyIO's deprecated `BlockingPortal` alias. CI runs both checks on pull requests and pushes to `main` when project files change. The repository does not yet include a committed lockfile; CI resolves dependencies from the declared constraints.
+The latest completed GitHub Actions run (run 108) passed **17 tests on Python 3.12** and **17 tests on Python 3.13**. Ruff passed on both versions (`All checks passed!`). Pytest reported one non-blocking upstream deprecation warning from Starlette using AnyIO's deprecated `BlockingPortal` alias. CI runs both checks on pull requests and pushes to `main` when project files change. The repository does not yet include a committed lockfile; CI resolves dependencies from the declared constraints.
 
 Run the test suite:
 
