@@ -86,3 +86,24 @@ def test_start_run_request_rejects_empty_or_oversized_input():
     with pytest.raises(ValueError):
         StartRunRequest(user_request="x" * 2001)
     assert StartRunRequest(user_request=" Execute CR-102 ").user_request == "Execute CR-102"
+
+
+
+def test_api_startup_rejects_reused_service_or_api_bearer_tokens(monkeypatch):
+    private_pem, public_pem = make_rsa_pair()
+    configure_runtime(monkeypatch, private_pem, public_pem)
+    monkeypatch.setattr(settings, "mcp_api_token", "a" * 48)
+    with pytest.raises(RuntimeError, match="must all be unique"):
+        _validate_startup_configuration()
+
+
+def test_api_startup_rejects_reviewer_not_in_identity_map(monkeypatch):
+    private_pem, public_pem = make_rsa_pair()
+    configure_runtime(monkeypatch, private_pem, public_pem)
+    monkeypatch.setattr(
+        settings,
+        "veritas_reviewer_identities_json",
+        json.dumps(["ghost-reviewer"]),
+    )
+    with pytest.raises(RuntimeError, match="configured API identities"):
+        _validate_startup_configuration()
