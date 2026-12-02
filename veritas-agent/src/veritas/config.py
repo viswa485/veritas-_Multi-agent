@@ -10,8 +10,8 @@ class Settings(BaseSettings):
     openai_base_url: str = "https://api.openai.com/v1"
     veritas_model: str = "gpt-4o-mini"
 
-    api_bearer_token: str = ""
-    approval_secret: str = ""
+    veritas_api_token: str = ""
+    veritas_approval_secret: str = ""
     mcp_server_url: str = "http://127.0.0.1:8001/mcp"
     a2a_specialist_url: str = "http://127.0.0.1:8002"
     a2a_signing_secret: str = "dev-jws-secret-change-in-prod"
