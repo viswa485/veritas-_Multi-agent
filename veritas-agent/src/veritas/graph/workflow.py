@@ -4,6 +4,7 @@ import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 import httpx
 import jwt
@@ -44,6 +45,7 @@ def _change_fingerprint(record: dict[str, Any]) -> str:
 def verify_agent_card(
     card_document: dict[str, Any],
     signing_secret: str,
+    expected_base_url: str | None = None,
 ) -> dict[str, Any]:
     """Verify every signed Agent Card field, not just its display name."""
     if len(signing_secret) < 32:
@@ -65,8 +67,22 @@ def verify_agent_card(
     )
     if verified_payload != unsigned_card:
         raise ValueError("A2A Agent Card content does not match its signed payload.")
-    if not isinstance(unsigned_card.get("url"), str):
-        raise ValueError("A2A Agent Card URL is invalid.")
+    rpc_url = unsigned_card.get("url")
+    if not isinstance(rpc_url, str):
+        raise TypeError("A2A Agent Card URL must be a string.")
+    parsed_rpc_url = urlparse(rpc_url)
+    if parsed_rpc_url.scheme not in {"http", "https"} or not parsed_rpc_url.hostname:
+        raise ValueError("A2A Agent Card URL must be an absolute HTTP(S) URL.")
+    if parsed_rpc_url.username or parsed_rpc_url.password or parsed_rpc_url.query or parsed_rpc_url.fragment:
+        raise ValueError("A2A Agent Card URL contains unsupported URL components.")
+    if expected_base_url:
+        expected = urlparse(expected_base_url)
+        if (
+            parsed_rpc_url.scheme != expected.scheme
+            or parsed_rpc_url.hostname != expected.hostname
+            or parsed_rpc_url.port != expected.port
+        ):
+            raise ValueError("A2A Agent Card RPC origin differs from the configured specialist.")
     return unsigned_card
 
 
@@ -76,7 +92,9 @@ async def call_a2a_risk_specialist(change_record: dict[str, Any]) -> dict[str, A
     async with httpx.AsyncClient(timeout=15.0) as client:
         card_resp = await client.get(f"{settings.a2a_specialist_url}/.well-known/agent-card.json")
         card_resp.raise_for_status()
-        card = verify_agent_card(card_resp.json(), settings.a2a_signing_secret)
+        card = verify_agent_card(
+            card_resp.json(), settings.a2a_signing_secret, settings.a2a_specialist_url
+        )
 
         rpc_body = {
             "jsonrpc": "2.0",
