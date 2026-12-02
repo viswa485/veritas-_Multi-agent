@@ -143,8 +143,11 @@ Settings are read from environment variables (Pydantic Settings). The main optio
 | `VERITAS_MODEL` | Chat model name | `gpt-4o-mini` |
 | `MCP_SERVER_URL` | MCP endpoint | `http://localhost:8001/mcp` |
 | `A2A_SPECIALIST_URL` | Specialist base URL | `http://localhost:8002` |
-| `A2A_SIGNING_SECRET` | Shared HS256 signing secret | **Insecure development fallback** |
+| `A2A_SIGNING_SECRET` | Shared HS256 signing secret | Insecure development fallback (must be replaced) |
 | `CHECKPOINT_DB` | LangGraph checkpoint database | `/tmp/veritas_checkpoints.sqlite` |
+| `VERITAS_MCP_HOST` | MCP bind address | `127.0.0.1` |
+| `VERITAS_MCP_PORT` | MCP listen port | `8001` |
+| `VERITAS_OPS_DB` | MCP SQLite registry and idempotency database | `./data/veritas_ops.sqlite` |
 
 Do not use the development signing-secret fallback outside local experiments. Configure secrets through a secret manager or protected environment injection. The current code does not yet enforce a secure secret at startup.
 
@@ -170,10 +173,10 @@ The following gaps must be addressed before any production deployment:
 
 1. **No API authentication or authorization.** The control-plane endpoints and MCP mutation tool are not protected by an identity/access-control layer.
 2. **Approval is not independently enforced at the tool boundary.** The MCP mutation endpoint trusts caller-supplied reviewer data; a caller can bypass the intended workflow unless the tool service verifies an approval authorization itself.
-3. **Idempotency is incomplete.** The MCP service accepts an idempotency key but does not persist or validate it. The current status check is not a complete idempotency ledger and is not sufficient for concurrent requests.
-4. **HITL edit path needs hardening.** Edited change IDs are not re-fetched and revalidated against the risk assessment and authorization context before execution.
+3. **Idempotency ledger added in the hardening branch.** The MCP service now stores idempotency keys and responses in SQLite, serializes mutations with `BEGIN IMMEDIATE`, and rejects reuse of a key for a different change. This still does not make an external side effect exactly-once if a future real executor fails between the external action and local commit.
+4. **HITL edit is disabled.** Only approve/reject decisions are accepted until a safe edit flow can re-fetch the target, rerun risk assessment, and request a new approval. The workflow also re-fetches the change record immediately before mutation and rejects non-pending records.
 5. **Development secrets are unsafe.** The specialist has a hard-coded fallback signing secret. HS256 also relies on both services sharing the same secret.
-6. **Persistence is demo-oriented.** Services use fixed `/tmp` database paths, and the specialist task store is process memory. Backup, migration, retention, and multi-worker behavior are not addressed.
+6. **Persistence is demo-oriented.** The MCP registry path is now configurable and defaults to a project-local SQLite file; the specialist task store remains process memory, and the LangGraph checkpoint default remains `/tmp`. Backup, migration, retention, and multi-worker behavior are not addressed.
 7. **Operational controls are incomplete.** Rate limiting, request-size limits, structured audit events, correlation IDs, graceful dependency failure handling, metrics, tracing, and deployment health/readiness checks need implementation.
 8. **Evaluation scope is limited.** The benchmark uses mocked service boundaries and should not be used to claim real-world reliability or safety guarantees.
 
@@ -181,12 +184,12 @@ The following gaps must be addressed before any production deployment:
 
 - [ ] Enforce authentication and role-based authorization at every externally reachable endpoint.
 - [ ] Require signed, scoped, expiring approval tokens at the MCP mutation boundary.
-- [ ] Implement a transactional idempotency ledger with unique constraints and concurrency tests.
-- [ ] Re-fetch and revalidate all edited plans before approval and execution.
+- [x] Implement a transactional SQLite idempotency ledger with unique constraints and concurrency regression tests.
+- [x] Disable edited plans until a full re-assessment and re-approval flow is implemented; re-fetch the registry record before execution.
 - [ ] Remove insecure secret defaults; support key rotation and explicit trust configuration.
 - [ ] Replace demo persistence with configurable durable storage, migrations, backup, and retention.
 - [ ] Add security tests, API contract tests, concurrency tests, and failure-injection tests.
-- [ ] Add CI for formatting, static checks, dependency/security scanning, and test execution.
+- [x] Add pull-request CI for the test suite. Formatting, static checks, and dependency/security scanning remain outstanding.
 - [ ] Add observability, rate limiting, health/readiness checks, and deployment documentation.
 - [ ] Validate protocol compatibility against the relevant MCP and A2A specifications.
 
