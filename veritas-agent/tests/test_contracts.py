@@ -75,7 +75,9 @@ def test_a2a_agent_card_rejects_tampered_rpc_url():
         },
     }
 
-    assert verify_agent_card(signed, TEST_SECRET) == card
+    assert verify_agent_card(signed, TEST_SECRET, 'http://127.0.0.1:8002') == card
+    with pytest.raises(ValueError, match='origin differs'):
+        verify_agent_card(signed, TEST_SECRET, 'http://trusted.example:8002')
 
     tampered = {**signed, "url": "http://attacker.example/rpc"}
     with pytest.raises(ValueError, match="does not match"):
