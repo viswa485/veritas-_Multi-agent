@@ -36,7 +36,7 @@ def agent_card() -> dict[str, Any]:
         "protocolVersion": "1.0",
         "name": "veritas-risk-specialist",
         "description": "Independent blast-radius and compliance assessment specialist agent.",
-        "url": os.getenv("A2A_PUBLIC_URL", "http://localhost:8002/rpc"),
+        "url": os.getenv("A2A_PUBLIC_URL", "http://127.0.0.1:8002/rpc"),
         "capabilities": {"streaming": False, "pushNotifications": False},
         "skills": [
             {
