@@ -10,7 +10,7 @@ VERITAS-Agent is an experimental Python reference implementation for orchestrati
 
 - **Stateful orchestration:** a LangGraph workflow coordinates intake, change-request lookup, risk assessment, validation, optional human review, and execution.
 - **Tool boundary:** a FastMCP Streamable HTTP service exposes read and mutation tools backed by SQLite.
-- **Specialist boundary:** a FastAPI service exposes a small JSON-RPC-style risk-assessment endpoint and an agent-card endpoint.
+- **Specialist boundary:** a FastAPI service exposes a small JSON-RPC-style risk-assessment endpoint and a signed agent card. The client verifies the entire signed payload and restricts the RPC URL to the configured specialist origin.
 - **Human approval pause/resume:** LangGraph `interrupt()` and `Command(resume=...)` pause high-risk workflows and resume them from a checkpoint.
 - **Structured planning:** Pydantic models validate selected workflow data; optional LangChain ChatOpenAI integration is enabled with environment configuration.
 - **Offline evaluation:** a local benchmark runner uses mocked MCP and specialist calls to exercise workflow paths and calculate pass@k / pass^k-style metrics.
@@ -40,7 +40,7 @@ Local evaluation runner
   +--> mocked MCP and risk-specialist boundaries
 ```
 
-The current specialist protocol is a deliberately small JSON-RPC-style implementation. Do not treat it as a complete or standards-certified A2A implementation. The agent card is signed with **HS256 (a shared-secret MAC)**; this is not public-key JWS identity or independent service authentication.
+The current specialist protocol is a deliberately small JSON-RPC-style implementation. Do not treat it as a complete or standards-certified A2A implementation. The agent card is signed with **HS256 (a shared-secret MAC)**; the complete signed payload is verified and its URL origin is checked, but this is not public-key JWS identity or independent service authentication.
 
 ## Repository layout
 
@@ -150,7 +150,8 @@ Settings are read from environment variables (Pydantic Settings). The main optio
 | `OPENAI_BASE_URL` | OpenAI-compatible API base URL | `https://api.openai.com/v1` |
 | `VERITAS_MODEL` | Chat model name | `gpt-4o-mini` |
 | `MCP_SERVER_URL` | MCP endpoint | `http://127.0.0.1:8001/mcp` |
-| `A2A_SPECIALIST_URL` | Specialist base URL | `http://localhost:8002` |
+| `A2A_SPECIALIST_URL` | Specialist base URL | `http://127.0.0.1:8002` |
+| `A2A_PUBLIC_URL` | Signed specialist RPC URL | `http://127.0.0.1:8002/rpc` |
 | `VERITAS_API_TOKEN` | Bearer token protecting control-plane routes (minimum 32 characters) | Empty; API fails closed |
 | `VERITAS_APPROVAL_SECRET` | Shared secret for short-lived, scoped MCP approval tokens (minimum 32 characters) | Empty; execution fails closed |
 | `A2A_SIGNING_SECRET` | Shared HS256 signing secret for the specialist card | Empty; agent-card endpoint fails closed |
@@ -163,7 +164,7 @@ Set all three secrets in `.env` to independent, randomly generated values (at le
 
 ## Tests and evaluation
 
-The GitHub Actions workflow runs the test suite on each pull request and on pushes to `main` when project files change. A successful result is required before merging. The repository does not yet include a committed lockfile; CI resolves dependencies from the declared constraints.
+The GitHub Actions workflow runs the test suite and Ruff lint check on each pull request and on pushes to `main` when project files change. A successful result is required before merging. The repository does not yet include a committed lockfile; CI resolves dependencies from the declared constraints.
 
 Run the test suite:
 
@@ -184,10 +185,10 @@ The evaluation runner invokes the graph while replacing the MCP and specialist n
 The following gaps must be addressed before any production deployment:
 
 1. **API authentication is now token-based, not identity-based.** The control plane requires a configured bearer token and fails closed if it is missing or shorter than 32 characters. This is a single shared credential, not user identity, role-based access control, or an enterprise identity integration.
-2. **MCP approval boundary is hardened with scoped tokens.** The workflow signs short-lived HS256 tokens bound to the change ID, reviewer, run ID, and idempotency key; MCP verifies issuer, audience, expiry, scope, and those bindings. The shared secret must be injected securely and rotated operationally; HS256 means both services share trust material.
+2. **MCP approval boundary is hardened with scoped tokens.** The workflow signs short-lived HS256 tokens bound to the change ID, reviewer, run ID, idempotency key, and a digest of the reviewed service/action/risk fields. MCP verifies issuer, audience, expiry, scope, bindings, and the change digest inside the transaction. Shared secret injection and rotation remain operational responsibilities; HS256 means both services share trust material.
 3. **Idempotency ledger added in this branch.** The MCP service now stores idempotency keys and responses in SQLite, serializes mutations with `BEGIN IMMEDIATE`, and rejects reuse of a key for a different change. This still does not make an external side effect exactly-once if a future real executor fails between the external action and local commit.
 4. **HITL edit is disabled.** Only approve/reject decisions are accepted until a safe edit flow can re-fetch the target, rerun risk assessment, and request a new approval. The workflow also re-fetches the change record immediately before mutation and rejects non-pending records.
-5. **A2A trust remains symmetric.** The hard-coded fallback has been removed and the agent-card endpoint fails closed without a sufficiently long configured secret. HS256 is still a shared-secret MAC, not asymmetric public-key identity; add key rotation and managed trust before deployment.
+5. **A2A trust remains symmetric.** The hard-coded fallback has been removed; the client verifies every signed agent-card field and checks the RPC URL origin against configuration. HS256 is still a shared-secret MAC, not asymmetric public-key identity; add key rotation and managed trust before deployment.
 6. **Persistence is demo-oriented.** The MCP registry path is now configurable and defaults to a project-local SQLite file; the specialist task store remains process memory, and the LangGraph checkpoint default remains `/tmp`. Backup, migration, retention, and multi-worker behavior are not addressed.
 7. **Operational controls are incomplete.** Rate limiting, request-size limits, structured audit events, correlation IDs, graceful dependency failure handling, metrics, tracing, and deployment health/readiness checks need implementation.
 8. **Evaluation scope is limited.** The benchmark uses mocked service boundaries and should not be used to claim real-world reliability or safety guarantees.
