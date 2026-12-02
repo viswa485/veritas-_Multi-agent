@@ -291,7 +291,7 @@ async def human_review_gate_node(state: WorkflowState) -> dict[str, Any]:
             "risk_assessment": None,
             "planned_action": None,
             "validation_errors": [],
-            "human_decision": None,
+            "human_decision": decision.model_dump(),
             "execution_result": None,
             "edit_count": edit_count + 1,
             "final_status": "pending",
