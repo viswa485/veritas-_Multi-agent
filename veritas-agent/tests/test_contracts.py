@@ -135,3 +135,14 @@ def test_a2a_refuses_to_sign_without_private_key(monkeypatch):
     unhandled = TestClient(a2a_app, raise_server_exceptions=False)
     response = unhandled.get("/.well-known/agent-card.json")
     assert response.status_code == 500
+
+
+
+def test_a2a_service_fails_startup_without_private_key(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "a2a_signing_private_key", "")
+    monkeypatch.setattr(settings, "a2a_signing_private_key_file", "")
+    monkeypatch.setattr(settings, "a2a_api_token", "a" * 48)
+    monkeypatch.setattr(settings, "a2a_task_db_path", str(tmp_path / "a2a.sqlite"))
+    with pytest.raises(RuntimeError, match="A2A_SIGNING_PRIVATE_KEY"):
+        with TestClient(a2a_app):
+            pass
