@@ -39,7 +39,7 @@ class JsonRpcRequest(BaseModel):
 def _connect() -> sqlite3.Connection:
     path = Path(settings.a2a_task_db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, timeout=15.0)
+    conn = sqlite3.connect(path, timeout=15.0, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout = 15000")
     conn.execute("PRAGMA journal_mode = WAL")
