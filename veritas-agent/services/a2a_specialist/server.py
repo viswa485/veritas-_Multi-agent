@@ -4,6 +4,7 @@ import hmac
 import json
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -52,6 +53,15 @@ def _connect() -> sqlite3.Connection:
         """
     )
     return conn
+
+
+@contextmanager
+def _connection():
+    conn = _connect()
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 
 def _authenticate_rpc(authorization: str | None) -> None:
@@ -120,7 +130,7 @@ def handle_rpc(
         task_id = req.params.get("task_id")
         if not isinstance(task_id, str) or not task_id:
             raise HTTPException(status_code=422, detail="A task_id is required.")
-        with _connect() as conn:
+        with _connection() as conn:
             row = conn.execute(
                 "SELECT result_json FROM tasks WHERE task_id = ?",
                 (task_id,),
@@ -173,7 +183,7 @@ def handle_rpc(
             }
         ],
     }
-    with _connect() as conn:
+    with _connection() as conn:
         conn.execute(
             """
             INSERT INTO tasks (task_id, result_json, updated_at)
