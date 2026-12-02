@@ -15,6 +15,7 @@ from veritas.config import settings
 from veritas.graph.state import HumanDecision
 from veritas.graph.workflow import build_workflow
 from veritas.security import (
+    load_key_material,
     require_private_key,
     require_public_key,
     resolve_api_principal,
@@ -25,11 +26,11 @@ graph_app: Any = None
 
 def _validate_startup_configuration() -> None:
     require_private_key(
-        settings.veritas_approval_private_key,
+        load_key_material(settings.veritas_approval_private_key, settings.veritas_approval_private_key_file, "VERITAS_APPROVAL_PRIVATE_KEY"),
         "VERITAS_APPROVAL_PRIVATE_KEY",
     )
     require_public_key(
-        settings.a2a_signing_public_key,
+        load_key_material(settings.a2a_signing_public_key, settings.a2a_signing_public_key_file, "A2A_SIGNING_PUBLIC_KEY"),
         "A2A_SIGNING_PUBLIC_KEY",
     )
     if not settings.a2a_api_token:
