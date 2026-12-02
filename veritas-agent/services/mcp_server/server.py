@@ -6,6 +6,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+import jwt
+from jwt import InvalidTokenError
 from mcp.server.fastmcp import FastMCP
 
 # Bind to loopback by default. Expose the service only behind an authenticated gateway.
@@ -77,12 +79,33 @@ def execute_change_request(
     change_id: str,
     approved_by: str,
     idempotency_key: str,
+    approval_token: str,
 ) -> dict[str, Any]:
     """Atomically execute a pending change once per idempotency key."""
     if not approved_by or len(approved_by.strip()) < 2:
         return {"executed": False, "error": "A valid approver identity is required."}
     if not idempotency_key or len(idempotency_key.strip()) < 8:
         return {"executed": False, "error": "A valid idempotency key is required."}
+    approval_secret = os.getenv("VERITAS_APPROVAL_SECRET", "")
+    if len(approval_secret) < 32:
+        return {"executed": False, "error": "Approval verification is not configured securely."}
+    try:
+        claims = jwt.decode(
+            approval_token,
+            approval_secret,
+            algorithms=["HS256"],
+            audience="veritas-mcp",
+            issuer="veritas-api",
+        )
+    except InvalidTokenError:
+        return {"executed": False, "error": "Approval token is invalid or expired."}
+    if (
+        claims.get("scope") != "change:execute"
+        or claims.get("change_id") != change_id
+        or claims.get("sub") != approved_by
+        or not claims.get("run_id")
+    ):
+        return {"executed": False, "error": "Approval token is not authorized for this change."}
 
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
