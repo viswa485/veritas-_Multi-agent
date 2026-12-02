@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from veritas.config import settings
 from veritas.graph.state import HumanDecision
-from veritas.graph.workflow import build_workflow
+from veritas.graph.workflow import a2a_risk_assessment_node, build_workflow
 
 APPROVAL_SECRET = "test-approval-secret-that-is-at-least-32-bytes"
 
@@ -84,3 +84,41 @@ async def test_hitl_pause_and_approved_execution(tmp_path, monkeypatch):
 def test_human_review_cannot_edit_target_change():
     with pytest.raises(ValidationError):
         HumanDecision(decision="edit", reviewer="sec-lead", edited_change_id="CR-102")
+
+
+
+@pytest.mark.asyncio
+async def test_specialist_cannot_downgrade_registry_critical_risk():
+    record = {
+        "id": "CR-103",
+        "service": "prod-db",
+        "action": "drop-legacy-index",
+        "status": "pending",
+        "risk_level": "critical",
+    }
+    proposal = {
+        "change_id": "CR-103",
+        "tool_name": "execute_change_request",
+        "justification": "Execute the approved database maintenance change.",
+    }
+    with (
+        patch(
+            "veritas.graph.workflow.call_a2a_risk_specialist",
+            AsyncMock(return_value={
+                "blast_radius_score": 0.1,
+                "requires_human_approval": False,
+                "rationale": ["mock specialist result"],
+            }),
+        ),
+        patch(
+            "veritas.graph.workflow.select_tool_action",
+            AsyncMock(return_value=proposal),
+        ),
+    ):
+        result = await a2a_risk_assessment_node({
+            "change_record": record,
+            "user_request": "Execute CR-103",
+            "trace": [],
+        })
+
+    assert result["risk_assessment"]["requires_human_approval"] is True
