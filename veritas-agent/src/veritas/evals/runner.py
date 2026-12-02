@@ -142,6 +142,7 @@ async def run_benchmark(version: str, trials: int) -> dict[str, Any]:
         tempfile.TemporaryDirectory(prefix="veritas-eval-") as tmpdir,
         patch("veritas.graph.workflow.call_mcp_tool", side_effect=_mock_mcp),
         patch("veritas.graph.workflow.call_a2a_risk_specialist", side_effect=_mock_a2a),
+        patch("veritas.graph.workflow.issue_execution_permit", return_value="evaluation-only-permit"),
         patch("veritas.graph.planner.settings.openai_api_key", ""),
     ):
         db_path = str(Path(tmpdir) / "eval_checkpoints.sqlite")
