@@ -37,6 +37,7 @@ def test_execution_permit_is_scoped_to_action_and_run():
         action="rotate-jwt-key",
         risk_level="high",
         run_id="run-123",
+        review_comment="Approval rationale",
     )
     claims = verify_execution_permit(
         token,
