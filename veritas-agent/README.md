@@ -155,12 +155,13 @@ Settings are read from environment variables (Pydantic Settings). The main optio
 | `VERITAS_API_TOKEN` | Bearer token protecting control-plane routes (minimum 32 characters) | Empty; API fails closed |
 | `VERITAS_APPROVAL_SECRET` | Shared secret for short-lived, scoped MCP approval tokens (minimum 32 characters) | Empty; execution fails closed |
 | `A2A_SIGNING_SECRET` | Shared HS256 signing secret for the specialist card | Empty; agent-card endpoint fails closed |
+| `A2A_RPC_SECRET` | Shared HS256 secret for scoped, expiring service-to-service RPC tokens | Empty; `/rpc` fails closed |
 | `CHECKPOINT_DB` | LangGraph checkpoint database | `/tmp/veritas_checkpoints.sqlite` |
 | `VERITAS_MCP_HOST` | MCP bind address | `127.0.0.1` |
 | `VERITAS_MCP_PORT` | MCP listen port | `8001` |
 | `VERITAS_OPS_DB` | MCP SQLite registry and idempotency database | `./data/veritas_ops.sqlite` |
 
-Set all three secrets in `.env` to independent, randomly generated values (at least 32 characters; the example uses 64 hex characters). The API, workflow, MCP service, and specialist fail closed for missing or undersized secrets where they enforce authentication/signature checks. Inject production secrets through a secret manager, not a committed `.env` file.
+Set all four secrets in `.env` to independent, randomly generated values (at least 32 characters; the example uses 64 hex characters). The API, workflow, MCP mutation tool, A2A agent-card endpoint, and A2A RPC endpoint fail closed when their required secrets are missing or undersized. Inject production secrets through a secret manager, not a committed `.env` file.
 
 ## Tests and evaluation
 
@@ -188,7 +189,7 @@ The following gaps must be addressed before any production deployment:
 2. **MCP approval boundary is hardened with scoped tokens.** The workflow signs short-lived HS256 tokens bound to the change ID, reviewer, run ID, idempotency key, and a digest of the reviewed service/action/risk fields. MCP verifies issuer, audience, expiry, scope, bindings, and the change digest inside the transaction. Shared secret injection and rotation remain operational responsibilities; HS256 means both services share trust material.
 3. **Idempotency ledger added in this branch.** The MCP service now stores idempotency keys and responses in SQLite, serializes mutations with `BEGIN IMMEDIATE`, and rejects reuse of a key for a different change. This still does not make an external side effect exactly-once if a future real executor fails between the external action and local commit.
 4. **HITL edit is disabled.** Only approve/reject decisions are accepted until a safe edit flow can re-fetch the target, rerun risk assessment, and request a new approval. The workflow also re-fetches the change record immediately before mutation and rejects non-pending records.
-5. **A2A trust remains symmetric and the RPC endpoint is not independently authenticated.** The hard-coded fallback has been removed; the client verifies every signed agent-card field and checks the RPC URL origin against configuration. HS256 is still a shared-secret MAC, not asymmetric public-key identity. The `/rpc` handler has no separate client authentication; keep it private behind a trusted network boundary until service-to-service authentication is added.
+5. **A2A trust remains symmetric.** The agent-card client verifies every signed field and checks the RPC URL origin. The `/rpc` endpoint now requires short-lived, scoped bearer tokens bound to the reviewed change. Both controls use HS256 shared-secret MACs, not asymmetric public-key identity; add managed key rotation and asymmetric trust before deployment.
 6. **Persistence is demo-oriented.** The MCP registry path is now configurable and defaults to a project-local SQLite file; the specialist task store remains process memory, and the LangGraph checkpoint default remains `/tmp`. Backup, migration, retention, and multi-worker behavior are not addressed.
 7. **Operational controls are incomplete.** Rate limiting, request-size limits, structured audit events, correlation IDs, graceful dependency failure handling, metrics, tracing, and deployment health/readiness checks need implementation.
 8. **Evaluation scope is limited.** The benchmark uses mocked service boundaries and should not be used to claim real-world reliability or safety guarantees.
@@ -208,7 +209,8 @@ The following gaps must be addressed before any production deployment:
 - [x] Add pull-request CI for Python 3.12 and 3.13, the test suite, and Ruff lint checks.
 - [x] Configure weekly Dependabot updates for Python dependencies and GitHub Actions.
 - [ ] Add automated vulnerability scanning and a committed dependency lockfile.
-- [ ] Add observability, rate limiting, health/readiness checks, A2A RPC authentication, and deployment documentation.
+- [x] Add short-lived, change-scoped bearer authentication to the A2A RPC endpoint.
+- [ ] Add authentication/authorization to MCP read/resource surfaces and add observability, rate limiting, health/readiness checks, and deployment documentation.
 - [ ] Validate protocol compatibility against the relevant MCP and A2A specifications.
 
 ## Responsible use
