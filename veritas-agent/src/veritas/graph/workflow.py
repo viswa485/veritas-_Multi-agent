@@ -30,10 +30,13 @@ class RiskAssessment(BaseModel):
 
 
 async def call_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    if not settings.mcp_api_token:
+        raise RuntimeError("MCP_API_TOKEN is not configured.")
+    tool_arguments = {**arguments, "service_token": settings.mcp_api_token}
     async with streamablehttp_client(settings.mcp_server_url) as (read, write, _):
         async with ClientSession(read, write) as session:
             await session.initialize()
-            result = await session.call_tool(tool_name, arguments)
+            result = await session.call_tool(tool_name, tool_arguments)
             if getattr(result, "isError", False):
                 raise RuntimeError(f"MCP tool {tool_name} returned an error.")
             if not result.content or not getattr(result.content[0], "text", None):
