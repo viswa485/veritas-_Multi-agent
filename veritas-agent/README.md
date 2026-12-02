@@ -164,7 +164,7 @@ Set all three secrets in `.env` to independent, randomly generated values (at le
 
 ## Tests and evaluation
 
-The latest completed GitHub Actions run (run 101) on this branch passed **16 tests** and **Ruff** (`All checks passed!`). Pytest reported one non-blocking upstream deprecation warning from Starlette using AnyIO's deprecated `BlockingPortal` alias. CI runs both checks on pull requests and on pushes to `main` when project files change. The repository does not yet include a committed lockfile; CI resolves dependencies from the declared constraints.
+The latest completed GitHub Actions run (run 106) passed **17 tests on Python 3.12** and **17 tests on Python 3.13**. Ruff passed on both versions (`All checks passed!`). Pytest reported one non-blocking upstream deprecation warning from Starlette using AnyIO's deprecated `BlockingPortal` alias. CI runs both checks on pull requests and pushes to `main` when project files change. The repository does not yet include a committed lockfile; CI resolves dependencies from the declared constraints.
 
 Run the test suite:
 
@@ -203,9 +203,11 @@ The following gaps must be addressed before any production deployment:
 - [x] Remove the A2A hard-coded signing-secret fallback and fail closed when it is not configured.
 - [ ] Add key rotation and managed trust configuration (prefer asymmetric signatures).
 - [ ] Replace demo persistence with configurable durable storage, migrations, backup, and retention.
+- [x] Create the configured checkpoint database parent directory automatically at API startup.
 - [ ] Add security tests, API contract tests, concurrency tests, and failure-injection tests.
-- [x] Add pull-request CI for the test suite and Ruff lint checks.
-- [ ] Add dependency/security scanning and a committed dependency lockfile.
+- [x] Add pull-request CI for Python 3.12 and 3.13, the test suite, and Ruff lint checks.
+- [x] Configure weekly Dependabot updates for Python dependencies and GitHub Actions.
+- [ ] Add automated vulnerability scanning and a committed dependency lockfile.
 - [ ] Add observability, rate limiting, health/readiness checks, A2A RPC authentication, and deployment documentation.
 - [ ] Validate protocol compatibility against the relevant MCP and A2A specifications.
 
