@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 import httpx
@@ -176,11 +177,34 @@ async def execute_action_node(state: WorkflowState) -> dict[str, Any]:
         }
 
     reviewer = (state.get("human_decision") or {}).get("reviewer", "auto-policy-low-risk")
+    if len(settings.approval_secret) < 32:
+        detail = {"executed": False, "error": "Approval signing secret is not configured securely."}
+        return {
+            "execution_result": detail, "final_status": "failed",
+            "trace": [{
+                "step": len(state["trace"]) + 1, "node": "execute_action",
+                "agent": "approval_authorizer", "status": "error", "detail": detail,
+            }],
+        }
+    approval_token = jwt.encode(
+        {
+            "iss": "veritas-api",
+            "aud": "veritas-mcp",
+            "sub": reviewer,
+            "change_id": plan["change_id"],
+            "run_id": state["run_id"],
+            "scope": "change:execute",
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=2),
+        },
+        settings.approval_secret,
+        algorithm="HS256",
+    )
     result = await call_mcp_tool(
         "execute_change_request",
         {
             "change_id": plan["change_id"], "approved_by": reviewer,
             "idempotency_key": f"{state['run_id']}:{plan['change_id']}",
+            "approval_token": approval_token,
         },
     )
     return {
