@@ -45,3 +45,6 @@ jobs:
 
       - name: Run tests
         run: uv run pytest -q
+
+      - name: Run Ruff
+        run: uv run ruff check .
