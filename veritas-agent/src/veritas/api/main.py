@@ -22,7 +22,7 @@ bearer_scheme = HTTPBearer(auto_error=False)
 async def require_api_token(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> None:
-    configured = settings.api_bearer_token
+    configured = settings.veritas_api_token
     if len(configured) < 32:
         raise HTTPException(status_code=503, detail="API authentication is not configured securely.")
     if credentials is None or credentials.scheme.lower() != "bearer":
