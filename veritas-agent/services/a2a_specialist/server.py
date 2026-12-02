@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import uuid
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import jwt
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="VERITAS A2A Risk-Analysis Specialist", version="1.0.0")
@@ -27,6 +30,13 @@ class JsonRpcRequest(BaseModel):
 
 
 TASKS_STORE: dict[str, dict[str, Any]] = {}
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def _change_fingerprint(record: dict[str, Any]) -> str:
+    fields = {key: record.get(key) for key in (\"id\", \"service\", \"action\", \"risk_level\")}
+    canonical = json.dumps(fields, sort_keys=True, separators=(\",\", \":\"))
+    return hashlib.sha256(canonical.encode(\"utf-8\")).hexdigest()
 
 
 @app.get("/.well-known/agent-card.json")
@@ -55,14 +65,44 @@ def agent_card() -> dict[str, Any]:
 
 
 @app.post("/rpc")
-def handle_rpc(req: JsonRpcRequest) -> dict[str, Any]:
+def handle_rpc(
+    req: JsonRpcRequest,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+) -> dict[str, Any]:
+    rpc_secret = os.getenv("A2A_RPC_SECRET", "")
+    if len(rpc_secret) < 32:
+        raise HTTPException(status_code=503, detail="A2A RPC authentication is not configured securely.")
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(status_code=401, detail="Bearer token required for A2A RPC.")
+    try:
+        claims = jwt.decode(
+            credentials.credentials,
+            rpc_secret,
+            algorithms=["HS256"],
+            audience="veritas-a2a-specialist",
+            issuer="veritas-api",
+        )
+    except jwt.InvalidTokenError as exc:
+        raise HTTPException(status_code=401, detail="Invalid or expired A2A RPC token.") from exc
+
     if req.method == "tasks/get":
         task_id = req.params.get("task_id")
+        if claims.get("scope") != "task:read" or claims.get("task_id") != task_id:
+            raise HTTPException(status_code=403, detail="Token is not authorized to read this task.")
         if task_id not in TASKS_STORE:
             raise HTTPException(status_code=404, detail="Task not found")
         return {"jsonrpc": "2.0", "id": req.id, "result": TASKS_STORE[task_id]}
 
     params = A2ATaskParams(**req.params)
+    if claims.get("scope") != "risk:assess":
+        raise HTTPException(status_code=403, detail="Token does not grant risk-assessment access.")
+    if (
+        claims.get("sub") != "veritas-control-plane"
+        or claims.get("run_id") is None
+        or claims.get("change_id") != params.payload.get("id")
+        or claims.get("change_fingerprint") != _change_fingerprint(params.payload)
+    ):
+        raise HTTPException(status_code=403, detail="Token is not authorized for this change request.")
     if params.skill != "assess_blast_radius":
         raise HTTPException(status_code=400, detail=f"Unsupported skill: {params.skill}")
 
