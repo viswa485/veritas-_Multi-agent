@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import sqlite3
 import uuid
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 import jwt
 from fastapi import FastAPI, Header, HTTPException, status
@@ -16,7 +18,33 @@ from pydantic import BaseModel, ConfigDict, Field
 from veritas.config import settings
 from veritas.security import load_key_material, require_private_key
 
-app = FastAPI(title="VERITAS A2A Risk-Analysis Specialist", version="1.1.0")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    require_private_key(
+        load_key_material(
+            settings.a2a_signing_private_key,
+            settings.a2a_signing_private_key_file,
+            "A2A_SIGNING_PRIVATE_KEY",
+        ),
+        "A2A_SIGNING_PRIVATE_KEY",
+    )
+    if len(settings.a2a_api_token) < 32:
+        raise RuntimeError("A2A_API_TOKEN must contain at least 32 characters.")
+    parsed = urlparse(settings.a2a_public_url)
+    if parsed.scheme not in {"https", "http"} or not parsed.hostname:
+        raise RuntimeError("A2A_PUBLIC_URL must be an absolute HTTP(S) URL.")
+    if parsed.scheme != "https" and parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise RuntimeError("A2A_PUBLIC_URL must use HTTPS outside localhost.")
+    with _connection():
+        pass
+    yield
+
+
+app = FastAPI(
+    title="VERITAS A2A Risk-Analysis Specialist",
+    version="1.2.0",
+    lifespan=lifespan,
+)
 
 
 class A2ATaskParams(BaseModel):
@@ -48,10 +76,14 @@ def _connect() -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS tasks (
             task_id TEXT PRIMARY KEY,
             result_json TEXT NOT NULL,
+            payload_sha256 TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )
         """
     )
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(tasks)").fetchall()}
+    if "payload_sha256" not in columns:
+        conn.execute("ALTER TABLE tasks ADD COLUMN payload_sha256 TEXT NOT NULL DEFAULT ''")
     return conn
 
 
@@ -183,15 +215,35 @@ def handle_rpc(
             }
         ],
     }
+    canonical_payload = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    payload_digest = hashlib.sha256(canonical_payload.encode("utf-8")).hexdigest()
     with _connection() as conn:
+        prior = conn.execute(
+            "SELECT result_json, payload_sha256 FROM tasks WHERE task_id = ?",
+            (params.task_id,),
+        ).fetchone()
+        if prior is not None:
+            if prior["payload_sha256"] != payload_digest:
+                raise HTTPException(
+                    status_code=409,
+                    detail="A2A task_id is already bound to a different request payload.",
+                )
+            return {
+                "jsonrpc": "2.0",
+                "id": req.id,
+                "result": json.loads(prior["result_json"]),
+            }
+
         conn.execute(
             """
-            INSERT INTO tasks (task_id, result_json, updated_at)
-            VALUES (?, ?, ?)
-            ON CONFLICT(task_id) DO UPDATE SET
-                result_json = excluded.result_json,
-                updated_at = excluded.updated_at
+            INSERT INTO tasks (task_id, result_json, payload_sha256, updated_at)
+            VALUES (?, ?, ?, ?)
             """,
-            (params.task_id, json.dumps(task_record, sort_keys=True), datetime.now(UTC).isoformat()),
+            (
+                params.task_id,
+                json.dumps(task_record, sort_keys=True),
+                payload_digest,
+                datetime.now(UTC).isoformat(),
+            ),
         )
     return {"jsonrpc": "2.0", "id": req.id, "result": task_record}
