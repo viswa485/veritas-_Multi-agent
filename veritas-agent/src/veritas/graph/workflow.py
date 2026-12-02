@@ -73,9 +73,16 @@ async def call_a2a_risk_specialist(change_record: dict[str, Any]) -> dict[str, A
             audience="veritas-orchestrator",
             options={"require": ["exp", "iat", "nbf", "iss", "aud", "name", "url"]},
         )
-        for field in ("protocolVersion", "name", "url", "skills"):
-            if verified_payload.get(field) != card_envelope.get(field):
-                raise ValueError(f"A2A Agent Card signed payload mismatch for {field}.")
+        registered_claims = {"iss", "aud", "iat", "nbf", "exp"}
+        signed_card = {
+            field: value
+            for field, value in verified_payload.items()
+            if field not in registered_claims
+        }
+        if signed_card != card_envelope:
+            raise ValueError("A2A Agent Card content does not match the complete signed payload.")
+        if verified_payload.get("protocolVersion") != "1.0":
+            raise ValueError("Unsupported A2A Agent Card protocol version.")
         if verified_payload.get("name") != "veritas-risk-specialist":
             raise ValueError("Unexpected A2A specialist identity.")
         # Pin the discovered endpoint to local configuration to prevent signed-card URL drift.
