@@ -26,11 +26,15 @@ class Settings(BaseSettings):
     a2a_public_url: str = "http://127.0.0.1:8002/rpc"
     a2a_task_db_path: str = "./data/veritas_a2a_tasks.db"
     a2a_signing_private_key: str = ""
+    a2a_signing_private_key_file: str = ""
     a2a_signing_public_key: str = ""
+    a2a_signing_public_key_file: str = ""
     a2a_api_token: str = ""
 
     veritas_approval_private_key: str = ""
+    veritas_approval_private_key_file: str = ""
     veritas_approval_public_key: str = ""
+    veritas_approval_public_key_file: str = ""
     veritas_api_tokens_json: str = ""
 
     checkpoint_db: str = "./data/veritas_checkpoints.sqlite"
