@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 import httpx
@@ -9,6 +9,7 @@ import jwt
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
+from pydantic import ValidationError
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
@@ -18,8 +19,10 @@ from veritas.graph.state import HumanDecision, PlannedAction, WorkflowState
 
 
 async def call_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    async with streamablehttp_client(settings.mcp_server_url) as (read, write, _):
-        async with ClientSession(read, write) as session:
+    async with (
+        streamablehttp_client(settings.mcp_server_url) as (read, write, _),
+        ClientSession(read, write) as session,
+    ):
             await session.initialize()
             result = await session.call_tool(tool_name, arguments)
             if not result.content or not getattr(result.content[0], "text", None):
@@ -126,7 +129,7 @@ async def validation_checkpoint_node(state: WorkflowState) -> dict[str, Any]:
             errors.append("Only execute_change_request plans may enter the execution workflow.")
         if plan.change_id != record.get("id"):
             errors.append("Planned change ID does not match the record retrieved from the registry.")
-    except Exception as exc:
+    except ValidationError as exc:
         errors.append(f"Schema validation failed: {exc}")
 
     record = state.get("change_record") or {}
@@ -214,7 +217,7 @@ async def execute_action_node(state: WorkflowState) -> dict[str, Any]:
             "run_id": state["run_id"],
             "idempotency_key": execution_key,
             "scope": "change:execute",
-            "exp": datetime.now(timezone.utc) + timedelta(minutes=2),
+            "exp": datetime.now(UTC) + timedelta(minutes=2),
         },
         settings.veritas_approval_secret,
         algorithm="HS256",
