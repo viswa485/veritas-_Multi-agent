@@ -60,6 +60,10 @@ def _init_db() -> None:
             CREATE TABLE IF NOT EXISTS execution_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 change_id TEXT NOT NULL REFERENCES change_requests(id),
+                run_id TEXT NOT NULL,
+                service TEXT NOT NULL,
+                action TEXT NOT NULL,
+                risk_level TEXT NOT NULL,
                 idempotency_key TEXT NOT NULL UNIQUE,
                 permit_jti TEXT NOT NULL UNIQUE,
                 approved_by TEXT NOT NULL,
@@ -70,8 +74,16 @@ def _init_db() -> None:
             """
         )
         columns = {row[1] for row in conn.execute("PRAGMA table_info(execution_events)").fetchall()}
-        if "review_comment" not in columns:
-            conn.execute("ALTER TABLE execution_events ADD COLUMN review_comment TEXT NOT NULL DEFAULT ''")
+        migrations = {
+            "run_id": "ALTER TABLE execution_events ADD COLUMN run_id TEXT NOT NULL DEFAULT ''",
+            "service": "ALTER TABLE execution_events ADD COLUMN service TEXT NOT NULL DEFAULT ''",
+            "action": "ALTER TABLE execution_events ADD COLUMN action TEXT NOT NULL DEFAULT ''",
+            "risk_level": "ALTER TABLE execution_events ADD COLUMN risk_level TEXT NOT NULL DEFAULT ''",
+            "review_comment": "ALTER TABLE execution_events ADD COLUMN review_comment TEXT NOT NULL DEFAULT ''",
+        }
+        for column, statement in migrations.items():
+            if column not in columns:
+                conn.execute(statement)
         if os.getenv("VERITAS_DEMO_MODE", "false").lower() in {"1", "true", "yes"}:
             conn.executemany(
                 """
@@ -181,11 +193,16 @@ def execute_change_request(
         conn.execute(
             """
             INSERT INTO execution_events
-                (change_id, idempotency_key, permit_jti, approved_by, approval_method, review_comment, executed_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (change_id, run_id, service, action, risk_level, idempotency_key,
+                 permit_jti, approved_by, approval_method, review_comment, executed_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 change_id,
+                claims["run_id"],
+                row["service"],
+                row["action"],
+                row["risk_level"],
                 idempotency_key,
                 claims["jti"],
                 claims["sub"],
