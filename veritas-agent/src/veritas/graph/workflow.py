@@ -86,9 +86,11 @@ def verify_agent_card(
     return unsigned_card
 
 
-async def call_a2a_risk_specialist(change_record: dict[str, Any]) -> dict[str, Any]:
+async def call_a2a_risk_specialist(change_record: dict[str, Any], run_id: str) -> dict[str, Any]:
     if len(settings.a2a_signing_secret) < 32:
         raise ValueError("A2A signing secret is not configured securely.")
+    if len(settings.a2a_rpc_secret) < 32:
+        raise ValueError("A2A RPC authentication secret is not configured securely.")
     async with httpx.AsyncClient(timeout=15.0) as client:
         card_resp = await client.get(f"{settings.a2a_specialist_url}/.well-known/agent-card.json")
         card_resp.raise_for_status()
@@ -102,7 +104,25 @@ async def call_a2a_risk_specialist(change_record: dict[str, Any]) -> dict[str, A
             "method": "tasks/send",
             "params": {"skill": "assess_blast_radius", "payload": change_record},
         }
-        rpc_resp = await client.post(card["url"], json=rpc_body)
+        rpc_token = jwt.encode(
+            {
+                "iss": "veritas-api",
+                "aud": "veritas-a2a-specialist",
+                "sub": "veritas-control-plane",
+                "scope": "risk:assess",
+                "run_id": run_id,
+                "change_id": change_record["id"],
+                "change_fingerprint": _change_fingerprint(change_record),
+                "exp": datetime.now(UTC) + timedelta(minutes=2),
+            },
+            settings.a2a_rpc_secret,
+            algorithm="HS256",
+        )
+        rpc_resp = await client.post(
+            card["url"],
+            json=rpc_body,
+            headers={"Authorization": f"Bearer {rpc_token}"},
+        )
         rpc_resp.raise_for_status()
         result = rpc_resp.json()["result"]
         return result["artifacts"][0]["data"]
@@ -144,7 +164,7 @@ async def intake_and_lookup_node(state: WorkflowState) -> dict[str, Any]:
 async def a2a_risk_assessment_node(state: WorkflowState) -> dict[str, Any]:
     record = state["change_record"]
     assert record is not None
-    assessment = dict(await call_a2a_risk_specialist(record))
+    assessment = dict(await call_a2a_risk_specialist(record, state["run_id"]))
 
     # Enforce the minimum approval policy locally. A specialist response can add
     # risk, but it cannot downgrade a registry-declared high/critical change.
