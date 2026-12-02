@@ -1,43 +1,88 @@
 from __future__ import annotations
 
-import os
+import hmac
+import json
+import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Literal
 
 import jwt
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import FastAPI, Header, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field
 
-app = FastAPI(title="VERITAS A2A Risk-Analysis Specialist", version="1.0.0")
+from veritas.config import settings
+from veritas.security import require_private_key
 
-A2A_SIGNING_SECRET = os.getenv("A2A_SIGNING_SECRET", "dev-jws-secret-change-in-prod")
+app = FastAPI(title="VERITAS A2A Risk-Analysis Specialist", version="1.1.0")
 
 
 class A2ATaskParams(BaseModel):
-    task_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    skill: str
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: str = Field(default_factory=lambda: str(uuid.uuid4()), min_length=1, max_length=128)
+    skill: Literal["assess_blast_radius"]
     payload: dict[str, Any]
 
 
 class JsonRpcRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     jsonrpc: Literal["2.0"] = "2.0"
-    id: str
+    id: str = Field(min_length=1, max_length=128)
     method: Literal["tasks/send", "tasks/get"]
     params: dict[str, Any]
 
 
-TASKS_STORE: dict[str, dict[str, Any]] = {}
+def _connect() -> sqlite3.Connection:
+    path = Path(settings.a2a_task_db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=15.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 15000")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS tasks (
+            task_id TEXT PRIMARY KEY,
+            result_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+    return conn
+
+
+def _authenticate_rpc(authorization: str | None) -> None:
+    if not settings.a2a_api_token:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="A2A_API_TOKEN is not configured.",
+        )
+    expected = f"Bearer {settings.a2a_api_token}"
+    if not authorization or not hmac.compare_digest(authorization, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="A2A service authentication failed.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+@app.get("/health/live")
+def liveness() -> dict[str, str]:
+    return {"status": "alive"}
 
 
 @app.get("/.well-known/agent-card.json")
 def agent_card() -> dict[str, Any]:
-    """A2A v1.0 Agent Card with JWS signature for spoof-resistant discovery."""
+    """Publish a short-lived, asymmetric JWS-signed Agent Card."""
+    now = datetime.now(timezone.utc)
     card = {
         "protocolVersion": "1.0",
         "name": "veritas-risk-specialist",
-        "description": "Independent blast-radius and compliance assessment specialist agent.",
-        "url": os.getenv("A2A_PUBLIC_URL", "http://localhost:8002/rpc"),
+        "description": "Independent deterministic blast-radius assessment specialist.",
+        "url": settings.a2a_public_url,
         "capabilities": {"streaming": False, "pushNotifications": False},
         "skills": [
             {
@@ -48,40 +93,68 @@ def agent_card() -> dict[str, Any]:
             }
         ],
     }
-    signature = jwt.encode(card, A2A_SIGNING_SECRET, algorithm="HS256")
-    return {**card, "signature": {"alg": "HS256", "jws": signature}}
+    signed_claims = {
+        **card,
+        "iss": "veritas-risk-specialist",
+        "aud": "veritas-orchestrator",
+        "iat": now,
+        "nbf": now,
+        "exp": now + timedelta(minutes=5),
+    }
+    private_key = require_private_key(
+        settings.a2a_signing_private_key,
+        "A2A_SIGNING_PRIVATE_KEY",
+    )
+    signature = jwt.encode(signed_claims, private_key, algorithm="RS256")
+    return {**card, "signature": {"alg": "RS256", "jws": signature}}
 
 
 @app.post("/rpc")
-def handle_rpc(req: JsonRpcRequest) -> dict[str, Any]:
+def handle_rpc(
+    req: JsonRpcRequest,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _authenticate_rpc(authorization)
+
     if req.method == "tasks/get":
         task_id = req.params.get("task_id")
-        if task_id not in TASKS_STORE:
-            raise HTTPException(status_code=404, detail="Task not found")
-        return {"jsonrpc": "2.0", "id": req.id, "result": TASKS_STORE[task_id]}
+        if not isinstance(task_id, str) or not task_id:
+            raise HTTPException(status_code=422, detail="A task_id is required.")
+        with _connect() as conn:
+            row = conn.execute(
+                "SELECT result_json FROM tasks WHERE task_id = ?",
+                (task_id,),
+            ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Task not found.")
+        return {"jsonrpc": "2.0", "id": req.id, "result": json.loads(row["result_json"])}
 
     params = A2ATaskParams(**req.params)
-    if params.skill != "assess_blast_radius":
-        raise HTTPException(status_code=400, detail=f"Unsupported skill: {params.skill}")
-
-    service = str(params.payload.get("service", "")).lower()
-    action = str(params.payload.get("action", "")).lower()
-    declared_risk = str(params.payload.get("risk_level", "medium")).lower()
+    payload = params.payload
+    service = str(payload.get("service", "")).lower()
+    action = str(payload.get("action", "")).lower()
+    declared_risk = str(payload.get("risk_level", "unknown")).lower()
 
     score = 0.2
     reasons: list[str] = []
-    if "prod" in service or "auth" in service:
+    if "prod" in service or "auth" in service or "identity" in service:
         score += 0.4
-        reasons.append("tier-0 production or identity boundary")
-    if any(k in action for k in ("drop", "delete", "rotate", "migrate")):
+        reasons.append("production or identity boundary")
+    if any(word in action for word in ("drop", "delete", "rotate", "migrate", "revoke", "disable")):
         score += 0.35
-        reasons.append("irreversible or credential-mutating operation")
-    if declared_risk in ("high", "critical"):
+        reasons.append("potentially destructive or credential-mutating operation")
+    if declared_risk in {"high", "critical"}:
         score = max(score, 0.85)
         reasons.append(f"declared risk={declared_risk}")
+    elif declared_risk == "medium":
+        score = max(score, 0.7)
+        reasons.append("declared medium risk requires additional review")
+    elif declared_risk not in {"low"}:
+        score = 1.0
+        reasons.append("unknown risk classification fails closed")
 
     score = round(min(score, 1.0), 2)
-    requires_human = score >= 0.7
+    requires_human = score >= 0.7 or declared_risk != "low"
 
     task_record = {
         "task_id": params.task_id,
@@ -95,10 +168,20 @@ def handle_rpc(req: JsonRpcRequest) -> dict[str, Any]:
                 "data": {
                     "blast_radius_score": score,
                     "requires_human_approval": requires_human,
-                    "rationale": reasons or ["standard low-impact operational change"],
+                    "rationale": reasons or ["declared low-risk, non-destructive operation"],
                 },
             }
         ],
     }
-    TASKS_STORE[params.task_id] = task_record
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO tasks (task_id, result_json, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(task_id) DO UPDATE SET
+                result_json = excluded.result_json,
+                updated_at = excluded.updated_at
+            """,
+            (params.task_id, json.dumps(task_record, sort_keys=True), datetime.now(timezone.utc).isoformat()),
+        )
     return {"jsonrpc": "2.0", "id": req.id, "result": task_record}
