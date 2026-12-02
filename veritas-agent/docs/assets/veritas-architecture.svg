@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1260" viewBox="0 0 1800 1260" role="img" aria-labelledby="title desc">
+<title id="title">VERITAS-Agent architecture and execution flow</title>
+<desc id="desc">FastAPI control plane launches a LangGraph workflow. The workflow extracts a change request, reads a local demo registry through MCP, consults an A2A risk specialist through a JWS-verified Agent Card and JSON-RPC, validates the action, routes lower-risk actions to execution and higher-risk actions to a checkpointed human review gate, then executes a state change through MCP. A separate benchmark harness evaluates the workflow using a 30-task dataset and mocked MCP/A2A calls.</desc>
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#081320"/><stop offset="1" stop-color="#14263d"/></linearGradient>
+ <linearGradient id="cyan" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#38bdf8"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+ <linearGradient id="mint" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#86efac"/></linearGradient>
+ <linearGradient id="amber" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fbbf24"/><stop offset="1" stop-color="#fb923c"/></linearGradient>
+ <marker id="arr" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M1 1 L10 6 L1 11" fill="none" stroke="#7dd3fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+ <marker id="arrG" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M1 1 L10 6 L1 11" fill="none" stroke="#5eead4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+ <marker id="arrA" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M1 1 L10 6 L1 11" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+ <style>
+  .head{font:700 44px Inter,Segoe UI,Arial,sans-serif;fill:#f8fafc}
+  .sub{font:400 20px Inter,Segoe UI,Arial,sans-serif;fill:#b9c9d9}
+  .section{font:700 15px Inter,Segoe UI,Arial,sans-serif;letter-spacing:2px;fill:#7dd3fc}
+  .title{font:700 22px Inter,Segoe UI,Arial,sans-serif;fill:#0f2235}
+  .body{font:400 17px Inter,Segoe UI,Arial,sans-serif;fill:#334155}
+  .small{font:500 14px Inter,Segoe UI,Arial,sans-serif;fill:#64748b}
+  .tiny{font:500 12px Inter,Segoe UI,Arial,sans-serif;fill:#64748b}
+  .label{font:700 14px Inter,Segoe UI,Arial,sans-serif;fill:#0f172a}
+  .white{font:600 16px Inter,Segoe UI,Arial,sans-serif;fill:#eff6ff}
+  .card{fill:#f8fafc;stroke:#cbd5e1;stroke-width:1.5}
+  .flow{fill:none;stroke:#7dd3fc;stroke-width:3;marker-end:url(#arr)}
+  .flowG{fill:none;stroke:#5eead4;stroke-width:3;marker-end:url(#arrG)}
+  .flowA{fill:none;stroke:#fbbf24;stroke-width:3;marker-end:url(#arrA)}
+  .dashed{stroke-dasharray:8 8}
+ </style>
+</defs>
+<rect width="1800" height="1260" rx="26" fill="url(#bg)"/>
+<rect x="64" y="52" width="9" height="86" rx="4" fill="url(#cyan)"/>
+<text x="96" y="94" class="head">VERITAS-Agent · request-to-execution architecture</text>
+<text x="96" y="132" class="sub">Protocol-separated agents · schema validation · checkpointed human approval · trace-based evaluation</text>
+<rect x="1515" y="66" width="220" height="42" rx="21" fill="#123d49" stroke="#2dd4bf"/>
+<text x="1625" y="93" text-anchor="middle" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" font-weight="700" fill="#99f6e4">PYTHON REFERENCE</text>
+
+<text x="70" y="205" class="section">CONTROL PLANE</text>
+<rect x="600" y="170" width="600" height="115" rx="18" class="card"/>
+<rect x="600" y="170" width="600" height="9" rx="4" fill="url(#cyan)"/>
+<text x="635" y="218" class="title">FastAPI control plane · :8000</text>
+<text x="635" y="249" class="body">POST /runs  ·  POST /runs/{id}/resume</text>
+<text x="635" y="271" class="small">Starts and resumes persisted LangGraph threads</text>
+
+<path d="M900 285 V330" class="flow"/>
+<rect x="440" y="335" width="920" height="795" rx="24" fill="#eaf3fa" stroke="#7dd3fc" stroke-width="2"/>
+<rect x="440" y="335" width="920" height="56" rx="24" fill="#dbeafe"/>
+<rect x="440" y="367" width="920" height="24" fill="#dbeafe"/>
+<text x="475" y="371" class="title">LangGraph stateful workflow · SQLite checkpoint saver</text>
+
+<!-- Stage 1 and 2 -->
+<rect x="490" y="430" width="360" height="145" rx="16" class="card"/>
+<circle cx="527" cy="468" r="18" fill="#dbeafe"/><text x="527" y="474" text-anchor="middle" class="label">1</text>
+<text x="562" y="474" class="title">Intake &amp; registry lookup</text>
+<text x="520" y="515" class="body">Structured extraction (LLM)</text>
+<text x="520" y="542" class="small">Regex fallback when API key is absent</text>
+
+<rect x="950" y="430" width="360" height="145" rx="16" class="card"/>
+<circle cx="987" cy="468" r="18" fill="#dbeafe"/><text x="987" y="474" text-anchor="middle" class="label">2</text>
+<text x="1022" y="474" class="title">A2A risk assessment</text>
+<text x="980" y="515" class="body">Agent Card → JWS verify → JSON-RPC</text>
+<text x="980" y="542" class="small">Independent rule-based risk specialist</text>
+
+<path d="M850 502 H940" class="flow"/>
+<path d="M670 575 V625 H900 V650" class="flow"/>
+<path d="M1130 575 V625 H900" class="flow"/>
+
+<!-- stage 3 -->
+<rect x="675" y="650" width="450" height="125" rx="16" class="card"/>
+<circle cx="714" cy="691" r="18" fill="#dbeafe"/><text x="714" y="697" text-anchor="middle" class="label">3</text>
+<text x="749" y="697" class="title">Validation checkpoint</text>
+<text x="710" y="735" class="body">Pydantic action contract + already-executed check</text>
+<text x="710" y="758" class="small">Invalid / ambiguous state routes to failed end</text>
+
+<path d="M900 775 V815 H675 V845" class="flowG"/>
+<path d="M900 815 H1120 V845" class="flowA"/>
+
+<!-- branch -->
+<rect x="485" y="850" width="380" height="150" rx="16" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="2"/>
+<rect x="485" y="850" width="380" height="9" rx="4" fill="url(#mint)"/>
+<text x="520" y="899" class="title">Lower-risk route</text>
+<text x="520" y="936" class="body">Auto-approve policy route</text>
+<text x="520" y="966" class="small">Validation passes → execute_action</text>
+
+<rect x="930" y="850" width="380" height="150" rx="16" fill="#fffbeb" stroke="#fcd34d" stroke-width="2"/>
+<rect x="930" y="850" width="380" height="9" rx="4" fill="url(#amber)"/>
+<text x="965" y="899" class="title">High / critical-risk route</text>
+<text x="965" y="936" class="body">HITL interrupt() + persistent checkpoint</text>
+<text x="965" y="966" class="small">Approve / edit → execute · reject → stop</text>
+
+<!-- execution stage -->
+<path d="M675 1000 V1030 H900" class="flowG"/>
+<path d="M1120 1000 V1030 H900" class="flowA"/>
+<rect x="735" y="1035" width="330" height="75" rx="15" class="card"/>
+<text x="900" y="1070" text-anchor="middle" class="title">execute_action</text>
+<text x="900" y="1096" text-anchor="middle" class="small">Only after validation and required approval</text>
+
+<!-- service boxes -->
+<rect x="68" y="390" width="300" height="270" rx="18" class="card"/>
+<rect x="68" y="390" width="300" height="9" rx="4" fill="url(#cyan)"/>
+<text x="98" y="440" class="title">A2A specialist · :8002</text>
+<text x="98" y="480" class="body">/.well-known/agent-card.json</text>
+<text x="98" y="515" class="body">JWS (HS256) signed card</text>
+<text x="98" y="550" class="body">JSON-RPC 2.0 /rpc</text>
+<text x="98" y="590" class="small">Rule-based blast-radius scoring</text>
+<text x="98" y="620" class="tiny">Shared secret; rotate demo default before deployment</text>
+<path d="M368 510 H430" class="flow"/>
+
+<rect x="1430" y="390" width="300" height="270" rx="18" class="card"/>
+<rect x="1430" y="390" width="300" height="9" rx="4" fill="url(#mint)"/>
+<text x="1460" y="440" class="title">MCP tool server · :8001</text>
+<text x="1460" y="480" class="body">FastMCP Streamable HTTP</text>
+<text x="1460" y="515" class="body">query_change_request</text>
+<text x="1460" y="550" class="body">execute_change_request</text>
+<text x="1460" y="590" class="small">Local SQLite demo registry</text>
+<text x="1460" y="620" class="tiny">No real infrastructure changes</text>
+<path d="M1360 515 H1420" class="flowG"/>
+<path d="M1065 1070 H1390 V660" class="flowG"/>
+
+<!-- evaluation panel -->
+<rect x="68" y="755" width="300" height="330" rx="18" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<rect x="68" y="755" width="300" height="9" rx="4" fill="url(#amber)"/>
+<text x="98" y="805" class="title">Evaluation harness</text>
+<text x="98" y="846" class="body">30-task JSONL dataset</text>
+<text x="98" y="881" class="body">Repeated trials</text>
+<text x="98" y="916" class="body">pass@1 · pass^3</text>
+<text x="98" y="951" class="body">HITL precision</text>
+<text x="98" y="986" class="body">Trace-based AFA judge</text>
+<text x="98" y="1030" class="small">MCP &amp; A2A calls are mocked</text>
+<text x="98" y="1054" class="tiny">Optional LLM / deterministic fallback</text>
+<path d="M368 910 H420 V1135 H680" class="flowA dashed"/>
+
+<rect x="440" y="1150" width="920" height="55" rx="12" fill="#142d45" stroke="#42627c"/>
+<text x="470" y="1184" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" font-weight="600" fill="#f8fafc">Scope:</text>
+<text x="540" y="1184" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" fill="#cbd5e1">Local reference prototype with a seeded demo registry—not a production change-management system.</text>
+</svg>

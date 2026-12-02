@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="750" viewBox="0 0 1600 750" role="img" aria-labelledby="title desc">
+<title id="title">VERITAS-Agent reported iteration evaluation scores</title>
+<desc id="desc">Grouped bar chart of project-reported scores for v1 baseline, v2 validated and v3 veritas. Metrics: pass at one 72, 88, 96 percent; pass power three 38, 69, 91 percent; HITL precision 0, 86, 98 percent.</desc>
+<defs>
+ <linearGradient id="hdr" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0b1c2e"/><stop offset="1" stop-color="#164e63"/></linearGradient>
+ <style>
+  .h{font:700 36px Inter,Segoe UI,Arial,sans-serif;fill:#f8fafc}
+  .sub{font:400 18px Inter,Segoe UI,Arial,sans-serif;fill:#dbeafe}
+  .pt{font:700 21px Inter,Segoe UI,Arial,sans-serif;fill:#0f172a}
+  .tick{font:500 14px Inter,Segoe UI,Arial,sans-serif;fill:#64748b}
+  .val{font:700 16px Inter,Segoe UI,Arial,sans-serif;fill:#0f172a}
+  .cat{font:700 17px Inter,Segoe UI,Arial,sans-serif;fill:#334155}
+  .leg{font:600 14px Inter,Segoe UI,Arial,sans-serif;fill:#334155}
+  .note{font:400 15px Inter,Segoe UI,Arial,sans-serif;fill:#e2e8f0}
+ </style>
+</defs>
+<rect width="1600" height="750" rx="24" fill="#f1f5f9"/>
+<rect x="0" y="0" width="1600" height="138" rx="24" fill="url(#hdr)"/>
+<rect x="0" y="112" width="1600" height="26" fill="url(#hdr)"/>
+<text x="58" y="65" class="h">VERITAS-Agent · reported iteration scores</text>
+<text x="58" y="103" class="sub">v1 baseline → v2 validated → v3 VERITAS · values reproduced from the existing README comparison table</text>
+
+<rect x="55" y="165" width="1490" height="470" rx="18" fill="#ffffff" stroke="#cbd5e1"/>
+<text x="95" y="210" class="pt">Comparison across three evaluation measures</text>
+<text x="95" y="238" class="tick">Score (%) · higher is better · values are project-reported</text>
+
+<!-- legend -->
+<rect x="900" y="190" width="18" height="18" rx="4" fill="#3b82f6"/><text x="928" y="205" class="leg">v1 baseline</text>
+<rect x="1055" y="190" width="18" height="18" rx="4" fill="#14b8a6"/><text x="1083" y="205" class="leg">v2 validated</text>
+<rect x="1235" y="190" width="18" height="18" rx="4" fill="#f59e0b"/><text x="1263" y="205" class="leg">v3 VERITAS</text>
+
+<!-- graph y=280..535, 0-100 -->
+<line x1="180" y1="535" x2="1450" y2="535" stroke="#94a3b8" stroke-width="1.5"/>
+<line x1="180" y1="280" x2="180" y2="535" stroke="#94a3b8" stroke-width="1.5"/>
+<g stroke="#e2e8f0" stroke-dasharray="5 6">
+ <line x1="180" y1="484" x2="1450" y2="484"/>
+ <line x1="180" y1="433" x2="1450" y2="433"/>
+ <line x1="180" y1="382" x2="1450" y2="382"/>
+ <line x1="180" y1="331" x2="1450" y2="331"/>
+ <line x1="180" y1="280" x2="1450" y2="280"/>
+</g>
+<g class="tick" text-anchor="end">
+ <text x="164" y="540">0</text><text x="164" y="489">20</text><text x="164" y="438">40</text><text x="164" y="387">60</text><text x="164" y="336">80</text><text x="164" y="285">100</text>
+</g>
+
+<!-- group 1 pass@1: 72 88 96 -> height = val*2.55 -->
+<rect x="300" y="351.4" width="82" height="183.6" rx="8" fill="#3b82f6"/>
+<rect x="400" y="310.6" width="82" height="224.4" rx="8" fill="#14b8a6"/>
+<rect x="500" y="290.2" width="82" height="244.8" rx="8" fill="#f59e0b"/>
+<text x="341" y="337" text-anchor="middle" class="val">72%</text>
+<text x="441" y="296" text-anchor="middle" class="val">88%</text>
+<text x="541" y="276" text-anchor="middle" class="val">96%</text>
+
+<!-- group 2 pass^3: 38 69 91 -->
+<rect x="720" y="438.1" width="82" height="96.9" rx="8" fill="#3b82f6"/>
+<rect x="820" y="359.1" width="82" height="175.9" rx="8" fill="#14b8a6"/>
+<rect x="920" y="302.95" width="82" height="232.05" rx="8" fill="#f59e0b"/>
+<text x="761" y="424" text-anchor="middle" class="val">38%</text>
+<text x="861" y="345" text-anchor="middle" class="val">69%</text>
+<text x="961" y="289" text-anchor="middle" class="val">91%</text>
+
+<!-- group 3 HITL precision: 0 86 98 -->
+<rect x="1140" y="535" width="82" height="0" rx="8" fill="#3b82f6"/>
+<rect x="1240" y="315.7" width="82" height="219.3" rx="8" fill="#14b8a6"/>
+<rect x="1340" y="285.1" width="82" height="249.9" rx="8" fill="#f59e0b"/>
+<circle cx="1181" cy="531" r="5" fill="#3b82f6"/>
+<text x="1181" y="510" text-anchor="middle" class="val">0%</text>
+<text x="1281" y="301" text-anchor="middle" class="val">86%</text>
+<text x="1381" y="271" text-anchor="middle" class="val">98%</text>
+
+<g class="cat" text-anchor="middle">
+ <text x="441" y="578">pass@1</text>
+ <text x="861" y="578">pass^3 reliability</text>
+ <text x="1281" y="578">HITL precision</text>
+</g>
+<text x="800" y="612" text-anchor="middle" class="tick">Each metric is shown on a common 0–100% scale</text>
+
+<rect x="55" y="660" width="1490" height="62" rx="14" fill="#14283f"/>
+<circle cx="84" cy="691" r="7" fill="#fbbf24"/>
+<text x="105" y="685" class="note">Interpretation note: figures are copied from the repository's v1–v3 README table; raw per-trial artifacts are not committed.</text>
+<text x="105" y="707" class="note">The current runner evaluates 30 JSONL tasks and mocks MCP/A2A calls; it is not a live-service or independent external benchmark.</text>
+</svg>
