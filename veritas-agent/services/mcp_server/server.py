@@ -90,8 +90,8 @@ _init_db()
 
 
 def _authenticate_service(service_token: str) -> None:
-    if not settings.mcp_api_token:
-        raise PermissionError("MCP_API_TOKEN is not configured; refusing unauthenticated tool access.")
+    if len(settings.mcp_api_token) < 32:
+        raise PermissionError("MCP_API_TOKEN must contain at least 32 characters; refusing weak service authentication.")
     if not service_token or not hmac.compare_digest(service_token, settings.mcp_api_token):
         raise PermissionError("MCP service authentication failed.")
 
