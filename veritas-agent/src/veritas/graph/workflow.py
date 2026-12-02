@@ -240,7 +240,8 @@ def _requires_human_review(state: WorkflowState) -> bool:
     assessment = state.get("risk_assessment") or {}
     risk_level = str(record.get("risk_level", "unknown")).lower()
     # Independent policy backstop: the A2A model cannot downgrade a medium/high/critical record.
-    return risk_level != "low" or bool(assessment.get("requires_human_approval", True))
+    score_requires_review = float(assessment.get("blast_radius_score", 1.0)) >= 0.7
+    return risk_level != "low" or bool(assessment.get("requires_human_approval", True)) or score_requires_review
 
 
 def route_after_validation(
