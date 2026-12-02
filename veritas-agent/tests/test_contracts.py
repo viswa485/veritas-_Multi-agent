@@ -33,7 +33,7 @@ def test_a2a_agent_card_jws_rejects_tampering(monkeypatch):
     card = resp.json()
     jws = card["signature"]["jws"]
     with pytest.raises(jwt.InvalidSignatureError):
-        jwt.decode(jws, "wrong-secret", algorithms=["HS256"])
+        jwt.decode(jws, "wrong-secret-that-is-at-least-thirty-two-bytes", algorithms=["HS256"])
 
 
 def test_a2a_blast_radius_high_risk():
