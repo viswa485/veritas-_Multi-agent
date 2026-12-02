@@ -10,7 +10,7 @@ from services.mcp_server import server
 SECRET = "test-approval-secret-that-is-at-least-32-bytes"
 
 
-def _token(change_id: str, subject: str = "security-lead") -> str:
+def _token(change_id: str, idempotency_key: str, subject: str = "security-lead") -> str:
     return jwt.encode(
         {
             "iss": "veritas-api",
@@ -18,6 +18,7 @@ def _token(change_id: str, subject: str = "security-lead") -> str:
             "sub": subject,
             "change_id": change_id,
             "run_id": "test-run-123",
+            "idempotency_key": idempotency_key,
             "scope": "change:execute",
             "exp": datetime.now(timezone.utc) + timedelta(minutes=2),
         },
@@ -30,11 +31,11 @@ def test_mcp_idempotency_is_persistent_and_key_bound(tmp_path, monkeypatch):
     monkeypatch.setenv("VERITAS_APPROVAL_SECRET", SECRET)
     monkeypatch.setattr(server, "DB_PATH", tmp_path / "ops.sqlite")
     server._init_db()
-    token = _token("CR-101")
+    token = _token("CR-101", "run-12345678")
 
     first = server.execute_change_request("CR-101", "security-lead", "run-12345678", token)
     replay = server.execute_change_request("CR-101", "security-lead", "run-12345678", token)
-    conflict = server.execute_change_request("CR-102", "security-lead", "run-12345678", _token("CR-102"))
+    conflict = server.execute_change_request("CR-102", "security-lead", "run-12345678", _token("CR-102", "run-12345678"))
 
     assert first["executed"] is True
     assert first["idempotent_replay"] is False
@@ -48,7 +49,7 @@ def test_mcp_concurrent_requests_execute_once(tmp_path, monkeypatch):
     monkeypatch.setenv("VERITAS_APPROVAL_SECRET", SECRET)
     monkeypatch.setattr(server, "DB_PATH", tmp_path / "concurrent.sqlite")
     server._init_db()
-    token = _token("CR-102")
+    token = _token("CR-102", "parallel-12345678")
 
     def execute():
         return server.execute_change_request("CR-102", "security-lead", "parallel-12345678", token)
@@ -66,7 +67,7 @@ def test_mcp_rejects_approval_for_another_change(tmp_path, monkeypatch):
     server._init_db()
 
     result = server.execute_change_request(
-        "CR-102", "security-lead", "unauthorized-123456", _token("CR-101")
+        "CR-102", "security-lead", "unauthorized-123456", _token("CR-101", "unauthorized-123456")
     )
 
     assert result["executed"] is False
