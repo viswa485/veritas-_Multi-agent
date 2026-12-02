@@ -51,12 +51,20 @@ def _validate_startup_configuration() -> None:
         raise RuntimeError("VERITAS_API_TOKENS_JSON must define at least one API identity.")
     if any(not isinstance(k, str) or not k.strip() or not isinstance(v, str) or len(v) < 32 for k, v in token_map.items()):
         raise RuntimeError("Every API identity must map to a token of at least 32 characters.")
+    all_tokens = [*token_map.values(), settings.a2a_api_token, settings.mcp_api_token]
+    if len(set(all_tokens)) != len(all_tokens):
+        raise RuntimeError("API, A2A and MCP bearer tokens must all be unique.")
     try:
         reviewer_ids = json.loads(settings.veritas_reviewer_identities_json)
     except json.JSONDecodeError as exc:
         raise RuntimeError("VERITAS_REVIEWER_IDENTITIES_JSON must be a JSON array.") from exc
-    if not isinstance(reviewer_ids, list) or not reviewer_ids or any(identity not in token_map for identity in reviewer_ids):
-        raise RuntimeError("VERITAS_REVIEWER_IDENTITIES_JSON must list one or more configured API identities.")
+    if (
+        not isinstance(reviewer_ids, list)
+        or not reviewer_ids
+        or any(not isinstance(identity, str) or identity not in token_map for identity in reviewer_ids)
+        or len(set(reviewer_ids)) != len(reviewer_ids)
+    ):
+        raise RuntimeError("VERITAS_REVIEWER_IDENTITIES_JSON must list unique configured API identities.")
 
 
 @asynccontextmanager
@@ -81,7 +89,7 @@ app = FastAPI(
 class StartRunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    user_request: str = Field(min_length=1, max_length=2000)
+    user_request: str = Field(min_length=1, max_length=settings.max_request_chars)
 
 
 class ResumeDecisionRequest(BaseModel):
