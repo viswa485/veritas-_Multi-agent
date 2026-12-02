@@ -99,6 +99,22 @@ def test_a2a_blast_radius_and_task_persistence(configured_a2a):
     assert data["requires_human_approval"] is True
     assert data["blast_radius_score"] >= 0.85
 
+    conflicting = {
+        **request,
+        "id": "conflict-task",
+        "params": {
+            **request["params"],
+            "payload": {
+                "id": "CR-102",
+                "service": "billing-api",
+                "action": "scale-replicas-3",
+                "risk_level": "low",
+            },
+        },
+    }
+    conflict_response = client.post("/rpc", json=conflicting, headers=headers)
+    assert conflict_response.status_code == 409
+
     fetched = client.post(
         "/rpc",
         json={
