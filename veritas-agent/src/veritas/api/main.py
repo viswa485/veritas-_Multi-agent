@@ -97,21 +97,26 @@ class ResumeDecisionRequest(BaseModel):
 
     decision: Literal["approve", "edit", "reject"]
     edited_change_id: str | None = Field(default=None, pattern=r"^CR-\d+$")
-    comment: str = Field(default="", max_length=1000)
+    comment: str = Field(min_length=10, max_length=1000)
 
 
 async def authenticated_principal(
     authorization: str | None = Header(default=None),
 ) -> str:
-    if not authorization or not authorization.startswith("Bearer "):
+    if not authorization or len(authorization) > 4096:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="A valid bearer credential is required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    scheme, separator, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not separator or not token.strip():
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Bearer authentication is required.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    token = authorization.removeprefix("Bearer ").strip()
-    if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Empty bearer token.")
+    token = token.strip()
     try:
         return resolve_api_principal(token, settings.veritas_api_tokens_json)
     except RuntimeError as exc:
