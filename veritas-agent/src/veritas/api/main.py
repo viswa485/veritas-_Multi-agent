@@ -3,6 +3,7 @@ from __future__ import annotations
 import hmac
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -34,6 +35,9 @@ async def require_api_token(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global graph_app
+    checkpoint_path = Path(settings.checkpoint_db)
+    if str(checkpoint_path) != ":memory:":
+        checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
     async with AsyncSqliteSaver.from_conn_string(settings.checkpoint_db) as saver:
         graph_app = build_workflow(saver)
         yield
