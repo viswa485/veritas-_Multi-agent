@@ -2,17 +2,22 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, patch
 
+import jwt
 import pytest
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
 from pydantic import ValidationError
 
+from veritas.config import settings
 from veritas.graph.state import HumanDecision
 from veritas.graph.workflow import build_workflow
 
+APPROVAL_SECRET = "test-approval-secret-that-is-at-least-32-bytes"
+
 
 @pytest.mark.asyncio
-async def test_hitl_pause_and_idempotent_resume(tmp_path):
+async def test_hitl_pause_and_approved_execution(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "veritas_approval_secret", APPROVAL_SECRET)
     db_path = str(tmp_path / "checkpoints.sqlite")
     record = {
         "found": True, "id": "CR-101", "service": "auth-gateway",
@@ -60,6 +65,20 @@ async def test_hitl_pause_and_idempotent_resume(tmp_path):
             )
             assert final_state["final_status"] == "completed"
             assert mcp_mock.call_count == 3
+
+            tool_name, tool_args = mcp_mock.call_args_list[2].args
+            assert tool_name == "execute_change_request"
+            claims = jwt.decode(
+                tool_args["approval_token"],
+                APPROVAL_SECRET,
+                algorithms=["HS256"],
+                audience="veritas-mcp",
+                issuer="veritas-api",
+            )
+            assert claims["sub"] == "sec-lead"
+            assert claims["change_id"] == "CR-101"
+            assert claims["scope"] == "change:execute"
+            assert claims["idempotency_key"] == "hitl-test-1:CR-101"
 
 
 def test_human_review_cannot_edit_target_change():
