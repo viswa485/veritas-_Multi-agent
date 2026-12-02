@@ -164,7 +164,7 @@ Set all three secrets in `.env` to independent, randomly generated values (at le
 
 ## Tests and evaluation
 
-The GitHub Actions workflow runs the test suite and Ruff lint check on each pull request and on pushes to `main` when project files change. A successful result is required before merging. The repository does not yet include a committed lockfile; CI resolves dependencies from the declared constraints.
+The latest completed GitHub Actions run (run 101) on this branch passed **16 tests** and **Ruff** (`All checks passed!`). Pytest reported one non-blocking upstream deprecation warning from Starlette using AnyIO's deprecated `BlockingPortal` alias. CI runs both checks on pull requests and on pushes to `main` when project files change. The repository does not yet include a committed lockfile; CI resolves dependencies from the declared constraints.
 
 Run the test suite:
 
@@ -188,7 +188,7 @@ The following gaps must be addressed before any production deployment:
 2. **MCP approval boundary is hardened with scoped tokens.** The workflow signs short-lived HS256 tokens bound to the change ID, reviewer, run ID, idempotency key, and a digest of the reviewed service/action/risk fields. MCP verifies issuer, audience, expiry, scope, bindings, and the change digest inside the transaction. Shared secret injection and rotation remain operational responsibilities; HS256 means both services share trust material.
 3. **Idempotency ledger added in this branch.** The MCP service now stores idempotency keys and responses in SQLite, serializes mutations with `BEGIN IMMEDIATE`, and rejects reuse of a key for a different change. This still does not make an external side effect exactly-once if a future real executor fails between the external action and local commit.
 4. **HITL edit is disabled.** Only approve/reject decisions are accepted until a safe edit flow can re-fetch the target, rerun risk assessment, and request a new approval. The workflow also re-fetches the change record immediately before mutation and rejects non-pending records.
-5. **A2A trust remains symmetric.** The hard-coded fallback has been removed; the client verifies every signed agent-card field and checks the RPC URL origin against configuration. HS256 is still a shared-secret MAC, not asymmetric public-key identity; add key rotation and managed trust before deployment.
+5. **A2A trust remains symmetric and the RPC endpoint is not independently authenticated.** The hard-coded fallback has been removed; the client verifies every signed agent-card field and checks the RPC URL origin against configuration. HS256 is still a shared-secret MAC, not asymmetric public-key identity. The `/rpc` handler has no separate client authentication; keep it private behind a trusted network boundary until service-to-service authentication is added.
 6. **Persistence is demo-oriented.** The MCP registry path is now configurable and defaults to a project-local SQLite file; the specialist task store remains process memory, and the LangGraph checkpoint default remains `/tmp`. Backup, migration, retention, and multi-worker behavior are not addressed.
 7. **Operational controls are incomplete.** Rate limiting, request-size limits, structured audit events, correlation IDs, graceful dependency failure handling, metrics, tracing, and deployment health/readiness checks need implementation.
 8. **Evaluation scope is limited.** The benchmark uses mocked service boundaries and should not be used to claim real-world reliability or safety guarantees.
@@ -204,8 +204,9 @@ The following gaps must be addressed before any production deployment:
 - [ ] Add key rotation and managed trust configuration (prefer asymmetric signatures).
 - [ ] Replace demo persistence with configurable durable storage, migrations, backup, and retention.
 - [ ] Add security tests, API contract tests, concurrency tests, and failure-injection tests.
-- [x] Add pull-request CI for the test suite. Formatting, static checks, and dependency/security scanning remain outstanding.
-- [ ] Add observability, rate limiting, health/readiness checks, and deployment documentation.
+- [x] Add pull-request CI for the test suite and Ruff lint checks.
+- [ ] Add dependency/security scanning and a committed dependency lockfile.
+- [ ] Add observability, rate limiting, health/readiness checks, A2A RPC authentication, and deployment documentation.
 - [ ] Validate protocol compatibility against the relevant MCP and A2A specifications.
 
 ## Responsible use
