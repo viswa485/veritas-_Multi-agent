@@ -154,6 +154,10 @@ def execute_change_request(
             raise PermissionError("Idempotency key was already used for a different change request.")
 
         if row["status"] == "executed":
+            if prior_key is None:
+                raise RuntimeError(
+                    "Change request is marked executed without a matching audit event; manual reconciliation is required."
+                )
             conn.commit()
             return {
                 "executed": True,
@@ -163,13 +167,9 @@ def execute_change_request(
             }
 
         if prior_key:
-            conn.commit()
-            return {
-                "executed": True,
-                "idempotent_replay": True,
-                "change_id": change_id,
-                "approved_by": claims["sub"],
-            }
+            raise RuntimeError(
+                "An execution event exists while the change request is pending; refusing inconsistent state."
+            )
 
         updated = conn.execute(
             "UPDATE change_requests SET status = 'executed' WHERE id = ? AND status = 'pending'",
