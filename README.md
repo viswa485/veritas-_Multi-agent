@@ -72,9 +72,13 @@ See the [detailed setup, service commands, configuration, test scope and limitat
 - `veritas-agent/tests/` — API, workflow, security and idempotency regression tests.
 - `.github/workflows/ci.yml` — pull-request and main-branch test/lint workflow.
 
+## Verification
+
+The latest completed GitHub Actions run (run 101) passed **16 tests** and the Ruff lint check (`All checks passed!`). Pytest emitted one non-blocking upstream Starlette/AnyIO deprecation warning. The workflow runs both checks on pull requests and pushes to `main`.
+
 ## Production gaps
 
-The current controls are meaningful hardening for a prototype, not proof of production readiness. Still required are per-user identity and RBAC, managed key lifecycle and asymmetric trust, durable A2A task storage, database migrations/backups/retention, rate limiting, structured audit and telemetry, health/readiness endpoints, security and dependency scanning, protocol conformance tests, and deployment hardening.
+The current controls are meaningful hardening for a prototype, not proof of production readiness. Still required are per-user identity and RBAC, managed key lifecycle and asymmetric trust, authentication for the A2A RPC endpoint, durable A2A task storage, database migrations/backups/retention, rate limiting, structured audit and telemetry, health/readiness endpoints, security and dependency scanning, a committed dependency lockfile, protocol conformance tests, and deployment hardening.
 
 The evaluation harness uses mocked service boundaries. Its metrics must not be presented as live-system reliability or safety guarantees.
 
