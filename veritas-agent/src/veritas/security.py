@@ -3,6 +3,7 @@ from __future__ import annotations
 import hmac
 import json
 import uuid
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -12,6 +13,16 @@ import jwt
 def normalise_pem(value: str) -> str:
     """Accept PEM material from an environment variable or an escaped-newline secret."""
     return value.strip().replace("\\n", "\n")
+
+def load_key_material(value: str, file_path: str, setting_name: str) -> str:
+    """Load PEM material directly or from a protected file path."""
+    if file_path.strip():
+        path = Path(file_path).expanduser()
+        try:
+            return normalise_pem(path.read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise RuntimeError(f"{setting_name} file could not be read.") from exc
+    return normalise_pem(value)
 
 
 def require_private_key(value: str, setting_name: str) -> str:
