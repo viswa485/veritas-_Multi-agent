@@ -3,10 +3,14 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
 
 import jwt
 
@@ -20,6 +24,10 @@ def load_key_material(value: str, file_path: str, setting_name: str) -> str:
     if file_path.strip():
         path = Path(file_path).expanduser()
         try:
+            if "PRIVATE_KEY" in setting_name and os.name != "nt":
+                file_mode = path.stat().st_mode & 0o777
+                if file_mode & 0o077:
+                    raise RuntimeError(f"{setting_name} file permissions must not allow group or other access.")
             return normalise_pem(path.read_text(encoding="utf-8"))
         except OSError as exc:
             raise RuntimeError(f"{setting_name} file could not be read.") from exc
@@ -32,6 +40,12 @@ def require_private_key(value: str, setting_name: str) -> str:
         raise RuntimeError(f"{setting_name} must be configured; refusing to use an insecure default.")
     if "PRIVATE KEY" not in pem:
         raise RuntimeError(f"{setting_name} must contain a PEM private key.")
+    try:
+        key = serialization.load_pem_private_key(pem.encode("utf-8"), password=None)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(f"{setting_name} is not a valid PEM private key.") from exc
+    if not isinstance(key, RSAPrivateKey) or key.key_size < 2048:
+        raise RuntimeError(f"{setting_name} must be an RSA private key of at least 2048 bits.")
     return pem
 
 
@@ -41,6 +55,12 @@ def require_public_key(value: str, setting_name: str) -> str:
         raise RuntimeError(f"{setting_name} must be configured; refusing to trust an unpinned signer.")
     if "PUBLIC KEY" not in pem:
         raise RuntimeError(f"{setting_name} must contain a PEM public key.")
+    try:
+        key = serialization.load_pem_public_key(pem.encode("utf-8"))
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(f"{setting_name} is not a valid PEM public key.") from exc
+    if not isinstance(key, RSAPublicKey) or key.key_size < 2048:
+        raise RuntimeError(f"{setting_name} must be an RSA public key of at least 2048 bits.")
     return pem
 
 
@@ -78,6 +98,8 @@ def issue_execution_permit(
     review_comment: str = "",
 ) -> str:
     """Issue a short-lived, signed, action-scoped permit for one MCP mutation."""
+    if not 1 <= lifetime_seconds <= 600:
+        raise ValueError("Execution permit lifetime must be between 1 and 600 seconds.")
     if approval_method not in {"human", "low_risk_policy"}:
         raise ValueError("Unsupported approval method.")
     if approval_method == "human" and not reviewer.strip():
@@ -121,7 +143,7 @@ def verify_execution_permit(
             algorithms=["RS256"],
             issuer="veritas-api",
             audience="veritas-mcp",
-            options={"require": ["exp", "iat", "nbf", "jti", "sub", "change_id", "action", "risk_level", "run_id", "approval_method"]},
+            options={"require": ["exp", "iat", "nbf", "jti", "sub", "change_id", "action", "risk_level", "run_id", "approval_method", "review_comment_sha256"]},
         )
     except (jwt.PyJWTError, RuntimeError) as exc:
         raise PermissionError("Execution permit is missing, invalid, expired or untrusted.") from exc
