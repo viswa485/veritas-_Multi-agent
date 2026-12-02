@@ -98,7 +98,7 @@ def verify_execution_permit(
         or idempotency_key != expected_key
     ):
         raise PermissionError("Execution permit scope does not match the requested mutation.")
-    if risk_level.lower() in {"medium", "high", "critical"} and claims.get("approval_method") != "human":
+    if risk_level.lower() != "low" and claims.get("approval_method") != "human":
         raise PermissionError("This risk level requires an authenticated human approval.")
     if risk_level.lower() == "low" and claims.get("approval_method") not in {"human", "low_risk_policy"}:
         raise PermissionError("No acceptable approval method was supplied.")
