@@ -65,10 +65,10 @@ def _connection():
 
 
 def _authenticate_rpc(authorization: str | None) -> None:
-    if not settings.a2a_api_token:
+    if len(settings.a2a_api_token) < 32:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="A2A_API_TOKEN is not configured.",
+            detail="A2A_API_TOKEN must contain at least 32 characters.",
         )
     expected = f"Bearer {settings.a2a_api_token}"
     if not authorization or not hmac.compare_digest(authorization, expected):
