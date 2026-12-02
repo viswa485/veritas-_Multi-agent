@@ -4,6 +4,7 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+
 def pass_at_k(n: int, c: int, k: int) -> float:
     """Unbiased estimator for probability of >=1 success in k trials."""
     if n < k:
