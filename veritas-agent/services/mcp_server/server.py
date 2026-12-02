@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Any
 
 import jwt
@@ -17,6 +19,16 @@ DB_PATH = Path(os.getenv("VERITAS_OPS_DB", "./data/veritas_ops.sqlite"))
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 mcp = FastMCP("veritas-tool-server", host=MCP_HOST, port=MCP_PORT)
+
+
+def _change_fingerprint(record: Mapping[str, Any]) -> str:
+    """Hash the fields that define the approved operational change."""
+    material = {
+        key: record[key]
+        for key in ("id", "service", "action", "risk_level")
+    }
+    canonical = json.dumps(material, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _connect() -> sqlite3.Connection:
@@ -128,6 +140,10 @@ def execute_change_request(
         if not row:
             conn.rollback()
             return {"executed": False, "error": f"Unknown change_id: {change_id}"}
+
+        if claims.get("change_fingerprint") != _change_fingerprint(row):
+            conn.rollback()
+            return {"executed": False, "error": "Change details changed after approval; a new review is required."}
 
         if row["status"] != "pending":
             response = {
