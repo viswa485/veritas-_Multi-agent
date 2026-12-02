@@ -104,6 +104,7 @@ def execute_change_request(
         or claims.get("change_id") != change_id
         or claims.get("sub") != approved_by
         or not claims.get("run_id")
+        or claims.get("idempotency_key") != idempotency_key
     ):
         return {"executed": False, "error": "Approval token is not authorized for this change."}
 
