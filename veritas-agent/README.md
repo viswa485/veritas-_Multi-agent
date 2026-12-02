@@ -102,18 +102,21 @@ Start each service in a separate terminal, from `veritas-agent/`.
 **Terminal 1 — MCP tool server**
 
 ```bash
+set -a; source .env; set +a
 uv run python services/mcp_server/server.py
 ```
 
 **Terminal 2 — risk specialist**
 
 ```bash
+set -a; source .env; set +a
 uv run uvicorn services.a2a_specialist.server:app --host 127.0.0.1 --port 8002
 ```
 
 **Terminal 3 — API control plane**
 
 ```bash
+set -a; source .env; set +a
 uv run uvicorn veritas.api.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -123,6 +126,7 @@ Example request:
 
 ```bash
 curl -sS -X POST http://127.0.0.1:8000/runs \
+  -H "Authorization: Bearer $VERITAS_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"user_request":"Execute CR-102 for billing scaling."}'
 ```
@@ -131,6 +135,7 @@ For a high-risk example, submit `CR-103`. The API should return an interrupt pay
 
 ```bash
 curl -sS -X POST "http://127.0.0.1:8000/runs/<RUN_ID>/resume" \
+  -H "Authorization: Bearer $VERITAS_API_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"decision":"approve","reviewer":"demo-reviewer","comment":"Local test only"}'
 ```
