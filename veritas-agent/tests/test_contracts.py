@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from services.a2a_specialist.server import app as a2a_app
+from veritas.graph.workflow import verify_agent_card
 
 client = TestClient(a2a_app)
 TEST_SECRET = "test-a2a-signing-secret-that-is-at-least-32-bytes"
@@ -56,3 +57,26 @@ def test_a2a_blast_radius_high_risk():
     data = resp.json()["result"]["artifacts"][0]["data"]
     assert data["requires_human_approval"] is True
     assert data["blast_radius_score"] >= 0.85
+
+
+
+def test_a2a_agent_card_rejects_tampered_rpc_url():
+    card = {
+        "protocolVersion": "1.0",
+        "name": "veritas-risk-specialist",
+        "url": "http://127.0.0.1:8002/rpc",
+        "capabilities": {"streaming": False, "pushNotifications": False},
+    }
+    signed = {
+        **card,
+        "signature": {
+            "alg": "HS256",
+            "jws": jwt.encode(card, TEST_SECRET, algorithm="HS256"),
+        },
+    }
+
+    assert verify_agent_card(signed, TEST_SECRET) == card
+
+    tampered = {**signed, "url": "http://attacker.example/rpc"}
+    with pytest.raises(ValueError, match="does not match"):
+        verify_agent_card(tampered, TEST_SECRET)
