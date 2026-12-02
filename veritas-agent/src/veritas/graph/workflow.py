@@ -30,18 +30,42 @@ async def call_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> dict[str, 
             return json.loads(result.content[0].text)
 
 
+def verify_agent_card(
+    card_document: dict[str, Any],
+    signing_secret: str,
+) -> dict[str, Any]:
+    """Verify every signed Agent Card field, not just its display name."""
+    if len(signing_secret) < 32:
+        raise ValueError("A2A signing secret is not configured securely.")
+
+    signature = card_document.get("signature")
+    if not isinstance(signature, dict) or signature.get("alg") != "HS256":
+        raise ValueError("A2A Agent Card signature algorithm is missing or unsupported.")
+    token = signature.get("jws")
+    if not isinstance(token, str) or not token:
+        raise ValueError("A2A Agent Card signature is missing.")
+
+    unsigned_card = {key: value for key, value in card_document.items() if key != "signature"}
+    verified_payload = jwt.decode(
+        token,
+        signing_secret,
+        algorithms=["HS256"],
+        options={"require": ["name", "url", "protocolVersion"]},
+    )
+    if verified_payload != unsigned_card:
+        raise ValueError("A2A Agent Card content does not match its signed payload.")
+    if not isinstance(unsigned_card.get("url"), str):
+        raise ValueError("A2A Agent Card URL is invalid.")
+    return unsigned_card
+
+
 async def call_a2a_risk_specialist(change_record: dict[str, Any]) -> dict[str, Any]:
     if len(settings.a2a_signing_secret) < 32:
         raise ValueError("A2A signing secret is not configured securely.")
     async with httpx.AsyncClient(timeout=15.0) as client:
         card_resp = await client.get(f"{settings.a2a_specialist_url}/.well-known/agent-card.json")
         card_resp.raise_for_status()
-        card = card_resp.json()
-
-        jws = card.pop("signature")["jws"]
-        verified_payload = jwt.decode(jws, settings.a2a_signing_secret, algorithms=["HS256"])
-        if verified_payload.get("name") != card.get("name"):
-            raise ValueError("A2A Agent Card JWS verification mismatch")
+        card = verify_agent_card(card_resp.json(), settings.a2a_signing_secret)
 
         rpc_body = {
             "jsonrpc": "2.0",
