@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     veritas_approval_public_key: str = ""
     veritas_approval_public_key_file: str = ""
     veritas_api_tokens_json: str = ""
+    veritas_reviewer_identities_json: str = "[]"
 
     checkpoint_db: str = "./data/veritas_checkpoints.sqlite"
     max_request_chars: int = 2000
