@@ -45,6 +45,7 @@ def test_execution_permit_is_scoped_to_action_and_run():
         action="rotate-jwt-key",
         risk_level="high",
         idempotency_key="run-123:CR-101",
+        review_comment="Approval rationale",
     )
     assert claims["sub"] == "sec-lead"
     assert claims["approval_method"] == "human"
@@ -74,6 +75,7 @@ def test_execution_permit_rejects_scope_mismatch(
         action="rotate-jwt-key",
         risk_level="high",
         run_id="run-123",
+        review_comment="Approval rationale",
     )
     with pytest.raises(PermissionError):
         verify_execution_permit(
