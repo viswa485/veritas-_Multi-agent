@@ -1,48 +1,137 @@
 from __future__ import annotations
 
+import json
 import uuid
 from contextlib import asynccontextmanager
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, status
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.types import Command
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from veritas.config import settings
 from veritas.graph.state import HumanDecision
 from veritas.graph.workflow import build_workflow
+from veritas.security import (
+    require_private_key,
+    require_public_key,
+    resolve_api_principal,
+)
 
 graph_app: Any = None
+
+
+def _validate_startup_configuration() -> None:
+    require_private_key(
+        settings.veritas_approval_private_key,
+        "VERITAS_APPROVAL_PRIVATE_KEY",
+    )
+    require_public_key(
+        settings.a2a_signing_public_key,
+        "A2A_SIGNING_PUBLIC_KEY",
+    )
+    if not settings.a2a_api_token:
+        raise RuntimeError("A2A_API_TOKEN must be configured; refusing unauthenticated service calls.")
+    try:
+        token_map = json.loads(settings.veritas_api_tokens_json)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("VERITAS_API_TOKENS_JSON must be valid JSON.") from exc
+    if not isinstance(token_map, dict) or not token_map:
+        raise RuntimeError("VERITAS_API_TOKENS_JSON must define at least one API identity.")
+    if any(not isinstance(k, str) or not k.strip() or not isinstance(v, str) or len(v) < 32 for k, v in token_map.items()):
+        raise RuntimeError("Every API identity must map to a token of at least 32 characters.")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global graph_app
-    async with AsyncSqliteSaver.from_conn_string(settings.checkpoint_db) as saver:
+    _validate_startup_configuration()
+    checkpoint_path = Path(settings.checkpoint_db)
+    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as saver:
         graph_app = build_workflow(saver)
         yield
+    graph_app = None
 
 
-app = FastAPI(title="VERITAS-Agent Control Plane", version="1.0.0", lifespan=lifespan)
+app = FastAPI(
+    title="VERITAS-Agent Control Plane",
+    version="1.1.0",
+    lifespan=lifespan,
+)
 
 
 class StartRunRequest(BaseModel):
-    user_request: str
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    user_request: str = Field(min_length=1, max_length=2000)
+
+
+class ResumeDecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    decision: Literal["approve", "edit", "reject"]
+    edited_change_id: str | None = Field(default=None, pattern=r"^CR-\d+$")
+    comment: str = Field(default="", max_length=1000)
+
+
+async def authenticated_principal(
+    authorization: str | None = Header(default=None),
+) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Bearer authentication is required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    token = authorization.removeprefix("Bearer ").strip()
+    if not token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Empty bearer token.")
+    try:
+        return resolve_api_principal(token, settings.veritas_api_tokens_json)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="API authentication is not configured.") from exc
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid bearer token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
+
+@app.get("/health/live")
+async def liveness() -> dict[str, str]:
+    return {"status": "alive"}
+
+
+@app.get("/health/ready")
+async def readiness() -> dict[str, str]:
+    if graph_app is None:
+        raise HTTPException(status_code=503, detail="Workflow engine is not ready.")
+    return {"status": "ready"}
 
 
 @app.post("/runs")
-async def start_run(body: StartRunRequest) -> dict[str, Any]:
+async def start_run(
+    body: StartRunRequest,
+    principal: str = Depends(authenticated_principal),
+) -> dict[str, Any]:
+    if graph_app is None:
+        raise HTTPException(status_code=503, detail="Workflow engine is not ready.")
     run_id = str(uuid.uuid4())
     config = {"configurable": {"thread_id": run_id}}
     initial_state = {
         "run_id": run_id,
         "user_request": body.user_request,
+        "requester": principal,
         "change_record": None,
         "risk_assessment": None,
         "planned_action": None,
         "validation_errors": [],
         "retry_count": 0,
+        "edit_count": 0,
         "human_decision": None,
         "execution_result": None,
         "final_status": "pending",
@@ -60,12 +149,29 @@ async def start_run(body: StartRunRequest) -> dict[str, Any]:
 
 
 @app.post("/runs/{run_id}/resume")
-async def resume_run(run_id: str, decision: HumanDecision) -> dict[str, Any]:
+async def resume_run(
+    run_id: str,
+    body: ResumeDecisionRequest,
+    principal: str = Depends(authenticated_principal),
+) -> dict[str, Any]:
+    if graph_app is None:
+        raise HTTPException(status_code=503, detail="Workflow engine is not ready.")
     config = {"configurable": {"thread_id": run_id}}
     snapshot = await graph_app.aget_state(config)
+    if not snapshot.values:
+        raise HTTPException(status_code=404, detail="Run not found.")
     if not snapshot.next:
         raise HTTPException(status_code=409, detail="Run is not paused at an interrupt.")
+    if body.decision == "edit" and not body.edited_change_id:
+        raise HTTPException(status_code=422, detail="edited_change_id is required for an edit decision.")
 
+    # Reviewer identity comes from the authenticated token map, never from request JSON.
+    decision = HumanDecision(
+        decision=body.decision,
+        reviewer=principal,
+        edited_change_id=body.edited_change_id,
+        comment=body.comment,
+    )
     output = await graph_app.ainvoke(Command(resume=decision.model_dump()), config=config)
     return {
         "run_id": run_id,
