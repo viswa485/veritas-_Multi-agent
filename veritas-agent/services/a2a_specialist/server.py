@@ -11,7 +11,6 @@ from pydantic import BaseModel, Field
 
 app = FastAPI(title="VERITAS A2A Risk-Analysis Specialist", version="1.0.0")
 
-A2A_SIGNING_SECRET = os.getenv("A2A_SIGNING_SECRET", "dev-jws-secret-change-in-prod")
 
 
 class A2ATaskParams(BaseModel):
@@ -48,7 +47,10 @@ def agent_card() -> dict[str, Any]:
             }
         ],
     }
-    signature = jwt.encode(card, A2A_SIGNING_SECRET, algorithm="HS256")
+    signing_secret = os.getenv("A2A_SIGNING_SECRET", "")
+    if len(signing_secret) < 32:
+        raise HTTPException(status_code=503, detail="A2A signing secret is not configured securely.")
+    signature = jwt.encode(card, signing_secret, algorithm="HS256")
     return {**card, "signature": {"alg": "HS256", "jws": signature}}
 
 
