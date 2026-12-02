@@ -19,16 +19,22 @@ from veritas.security import (
     require_private_key,
     require_public_key,
     resolve_api_principal,
+    validate_rsa_key_pair,
 )
 
 graph_app: Any = None
 
 
 def _validate_startup_configuration() -> None:
-    require_private_key(
+    approval_private = require_private_key(
         load_key_material(settings.veritas_approval_private_key, settings.veritas_approval_private_key_file, "VERITAS_APPROVAL_PRIVATE_KEY"),
         "VERITAS_APPROVAL_PRIVATE_KEY",
     )
+    approval_public = require_public_key(
+        load_key_material(settings.veritas_approval_public_key, settings.veritas_approval_public_key_file, "VERITAS_APPROVAL_PUBLIC_KEY"),
+        "VERITAS_APPROVAL_PUBLIC_KEY",
+    )
+    validate_rsa_key_pair(approval_private, approval_public, "VERITAS approval signing")
     require_public_key(
         load_key_material(settings.a2a_signing_public_key, settings.a2a_signing_public_key_file, "A2A_SIGNING_PUBLIC_KEY"),
         "A2A_SIGNING_PUBLIC_KEY",
@@ -43,6 +49,12 @@ def _validate_startup_configuration() -> None:
         raise RuntimeError("VERITAS_API_TOKENS_JSON must define at least one API identity.")
     if any(not isinstance(k, str) or not k.strip() or not isinstance(v, str) or len(v) < 32 for k, v in token_map.items()):
         raise RuntimeError("Every API identity must map to a token of at least 32 characters.")
+    try:
+        reviewer_ids = json.loads(settings.veritas_reviewer_identities_json)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("VERITAS_REVIEWER_IDENTITIES_JSON must be a JSON array.") from exc
+    if not isinstance(reviewer_ids, list) or not reviewer_ids or any(identity not in token_map for identity in reviewer_ids):
+        raise RuntimeError("VERITAS_REVIEWER_IDENTITIES_JSON must list one or more configured API identities.")
 
 
 @asynccontextmanager
@@ -165,6 +177,12 @@ async def resume_run(
         raise HTTPException(status_code=409, detail="Run is not paused at an interrupt.")
     if body.decision == "edit" and not body.edited_change_id:
         raise HTTPException(status_code=422, detail="edited_change_id is required for an edit decision.")
+    try:
+        reviewer_ids = json.loads(settings.veritas_reviewer_identities_json)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=503, detail="Reviewer roles are not configured.") from exc
+    if principal not in reviewer_ids:
+        raise HTTPException(status_code=403, detail="This identity is not authorised to make human-review decisions.")
 
     # Reviewer identity comes from the authenticated token map, never from request JSON.
     decision = HumanDecision(
