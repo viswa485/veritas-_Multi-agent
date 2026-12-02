@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -31,8 +32,17 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+@contextmanager
+def _connection():
+    conn = _connect()
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
 def _init_db() -> None:
-    with _connect() as conn:
+    with _connection() as conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS change_requests (
@@ -77,7 +87,7 @@ _init_db()
 @mcp.tool()
 def query_change_request(change_id: str) -> dict[str, Any]:
     """Read-only lookup of a change request by its identifier."""
-    with _connect() as conn:
+    with _connection() as conn:
         row = conn.execute(
             "SELECT id, service, action, status, risk_level FROM change_requests WHERE id = ?",
             (change_id,),
