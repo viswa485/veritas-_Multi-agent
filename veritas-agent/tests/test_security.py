@@ -86,6 +86,7 @@ def test_execution_permit_rejects_scope_mismatch(
             action=action,
             risk_level=risk_level,
             idempotency_key=idempotency_key,
+            review_comment="Approval rationale",
         )
 
 
