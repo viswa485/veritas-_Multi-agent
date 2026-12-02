@@ -10,7 +10,7 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 
 from veritas.config import settings
-from veritas.security import verify_execution_permit
+from veritas.security import load_key_material, verify_execution_permit
 
 mcp = FastMCP(
     "veritas-tool-server",
@@ -112,7 +112,7 @@ def execute_change_request(
 
         claims = verify_execution_permit(
             approval_token,
-            settings.veritas_approval_public_key,
+            load_key_material(settings.veritas_approval_public_key, settings.veritas_approval_public_key_file, "VERITAS_APPROVAL_PUBLIC_KEY"),
             change_id=change_id,
             action=row["action"],
             risk_level=row["risk_level"],
