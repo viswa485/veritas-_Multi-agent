@@ -177,6 +177,7 @@ async def execute_action_node(state: WorkflowState) -> dict[str, Any]:
         }
 
     reviewer = (state.get("human_decision") or {}).get("reviewer", "auto-policy-low-risk")
+    execution_key = state["run_id"] + ":" + plan["change_id"]
     if len(settings.approval_secret) < 32:
         detail = {"executed": False, "error": "Approval signing secret is not configured securely."}
         return {
@@ -193,6 +194,7 @@ async def execute_action_node(state: WorkflowState) -> dict[str, Any]:
             "sub": reviewer,
             "change_id": plan["change_id"],
             "run_id": state["run_id"],
+            "idempotency_key": execution_key,
             "scope": "change:execute",
             "exp": datetime.now(timezone.utc) + timedelta(minutes=2),
         },
@@ -203,7 +205,7 @@ async def execute_action_node(state: WorkflowState) -> dict[str, Any]:
         "execute_change_request",
         {
             "change_id": plan["change_id"], "approved_by": reviewer,
-            "idempotency_key": f"{state['run_id']}:{plan['change_id']}",
+            "idempotency_key": execution_key,
             "approval_token": approval_token,
         },
     )
