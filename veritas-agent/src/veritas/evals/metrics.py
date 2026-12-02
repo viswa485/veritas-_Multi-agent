@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 from collections.abc import Iterable
-
+from dataclasses import dataclass
 
 def pass_at_k(n: int, c: int, k: int) -> float:
     """Unbiased estimator for probability of >=1 success in k trials."""
