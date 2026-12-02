@@ -178,7 +178,7 @@ async def execute_action_node(state: WorkflowState) -> dict[str, Any]:
 
     reviewer = (state.get("human_decision") or {}).get("reviewer", "auto-policy-low-risk")
     execution_key = state["run_id"] + ":" + plan["change_id"]
-    if len(settings.approval_secret) < 32:
+    if len(settings.veritas_approval_secret) < 32:
         detail = {"executed": False, "error": "Approval signing secret is not configured securely."}
         return {
             "execution_result": detail, "final_status": "failed",
@@ -198,7 +198,7 @@ async def execute_action_node(state: WorkflowState) -> dict[str, Any]:
             "scope": "change:execute",
             "exp": datetime.now(timezone.utc) + timedelta(minutes=2),
         },
-        settings.approval_secret,
+        settings.veritas_approval_secret,
         algorithm="HS256",
     )
     result = await call_mcp_tool(
