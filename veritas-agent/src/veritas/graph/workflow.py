@@ -28,6 +28,8 @@ async def call_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> dict[str, 
 
 
 async def call_a2a_risk_specialist(change_record: dict[str, Any]) -> dict[str, Any]:
+    if len(settings.a2a_signing_secret) < 32:
+        raise ValueError("A2A signing secret is not configured securely.")
     async with httpx.AsyncClient(timeout=15.0) as client:
         card_resp = await client.get(f"{settings.a2a_specialist_url}/.well-known/agent-card.json")
         card_resp.raise_for_status()
