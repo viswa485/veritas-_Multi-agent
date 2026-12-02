@@ -72,7 +72,5 @@ def test_trace_failure_attribution_rejects_non_monotonic_step_order():
         {"step": 2, "node": "later", "agent": "agent-b", "status": "ok", "detail": {}},
         {"step": 1, "node": "earlier", "agent": "agent-a", "status": "error", "detail": {}},
     ]
-    import pytest
-
     with pytest.raises(ValueError, match="strictly increasing"):
         locate_first_failure(trace, lambda event: event["status"] == "error")
