@@ -30,11 +30,12 @@ def test_mcp_mutation_requires_signed_human_approval_and_is_idempotent(tmp_path,
     monkeypatch.setattr(mcp_server, "DB_PATH", tmp_path / "ops.sqlite")
     monkeypatch.setattr(settings, "veritas_approval_public_key", public_pem)
     monkeypatch.setattr(settings, "veritas_approval_public_key_file", "")
+    monkeypatch.setattr(settings, "mcp_api_token", "m" * 48)
     monkeypatch.setenv("VERITAS_DEMO_MODE", "true")
     mcp_server._init_db()
 
     with pytest.raises(ValueError):
-        mcp_server.execute_change_request("CR-101", "", "run-101:CR-101")
+        mcp_server.execute_change_request("CR-101", "", "run-101:CR-101", "m" * 48)
 
     token = issue_execution_permit(
         private_pem,
@@ -50,6 +51,7 @@ def test_mcp_mutation_requires_signed_human_approval_and_is_idempotent(tmp_path,
         "CR-101",
         token,
         "run-101:CR-101",
+        "m" * 48,
         "Approved after checking the rollback plan.",
     )
     second = mcp_server.execute_change_request(
@@ -95,4 +97,4 @@ def test_mcp_mutation_rejects_permit_for_different_record(tmp_path, monkeypatch)
         run_id="run-102",
     )
     with pytest.raises(PermissionError):
-        mcp_server.execute_change_request("CR-102", token, "run-102:CR-102", "")
+        mcp_server.execute_change_request("CR-102", token, "run-102:CR-102", "m" * 48, "")
