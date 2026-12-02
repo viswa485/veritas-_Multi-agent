@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -28,6 +29,16 @@ async def call_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> dict[str, 
             if not result.content or not getattr(result.content[0], "text", None):
                 raise ValueError(f"MCP tool {tool_name} returned no textual result")
             return json.loads(result.content[0].text)
+
+
+def _change_fingerprint(record: dict[str, Any]) -> str:
+    """Stable digest of the operational fields reviewed by a human."""
+    material = {
+        key: record.get(key)
+        for key in ("id", "service", "action", "risk_level")
+    }
+    canonical = json.dumps(material, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def verify_agent_card(
@@ -240,6 +251,7 @@ async def execute_action_node(state: WorkflowState) -> dict[str, Any]:
             "change_id": plan["change_id"],
             "run_id": state["run_id"],
             "idempotency_key": execution_key,
+            "change_fingerprint": _change_fingerprint(latest),
             "scope": "change:execute",
             "exp": datetime.now(UTC) + timedelta(minutes=2),
         },
