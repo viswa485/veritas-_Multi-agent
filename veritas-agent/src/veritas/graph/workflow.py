@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from veritas.config import settings
 from veritas.graph.planner import extract_intake, select_tool_action
 from veritas.graph.state import HumanDecision, PlannedAction, WorkflowState
-from veritas.security import issue_execution_permit, require_public_key
+from veritas.security import issue_execution_permit, load_key_material, require_public_key
 
 
 class RiskAssessment(BaseModel):
@@ -49,7 +49,7 @@ async def call_mcp_tool(tool_name: str, arguments: dict[str, Any]) -> dict[str, 
 
 async def call_a2a_risk_specialist(change_record: dict[str, Any]) -> dict[str, Any]:
     public_key = require_public_key(
-        settings.a2a_signing_public_key,
+        load_key_material(settings.a2a_signing_public_key, settings.a2a_signing_public_key_file, "A2A_SIGNING_PUBLIC_KEY"),
         "A2A_SIGNING_PUBLIC_KEY",
     )
     async with httpx.AsyncClient(timeout=settings.http_timeout_seconds) as client:
@@ -335,7 +335,7 @@ async def execute_action_node(state: WorkflowState) -> dict[str, Any]:
         approval_method = "low_risk_policy"
 
     permit = issue_execution_permit(
-        settings.veritas_approval_private_key,
+        load_key_material(settings.veritas_approval_private_key, settings.veritas_approval_private_key_file, "VERITAS_APPROVAL_PRIVATE_KEY"),
         reviewer=reviewer,
         approval_method=approval_method,
         change_id=plan["change_id"],
